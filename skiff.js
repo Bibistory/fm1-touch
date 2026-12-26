@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Ce que l'app sait de Skiff : ses pages, ses moteurs, ses effets. D'après firmware/src/params.c, ui.c, perform.c.
+import { TIME_MS_X10, LFO_HZ_X100, CUTOFF_HZ } from "./tables.js";
+export const F = { INT: 0, PCT: 1, BIPCT: 2, TIME: 3, HZ: 4, CUT: 5, DB: 6, SEMI: 7, ENUM: 8, BPM: 9, NOTE: 10, ONOFF: 11, SHAPE: 15 };
+export const G = 1000;                      // un id global g s'écrit G + g
+export const E = 2000;                      // un paramètre moteur n s'écrit E + n
+export const P = { LEVEL: 0, DIST: 33, CHOR: 34, DLY: 35, REV: 36, MUTE: 40, SLCR: 45, SLPAT: 46, SLRATE: 47, SLDEPTH: 48, ITYPE: 121, IA: 122, IB: 123, IC: 124, IMIX: 125 };
+export const B = { FX: 0, SCL: 1, ENV: 2, LFO: 3, EDIT: 4, GLO: 5, HOME: 6, SAVE: 7, ARP: 8, SEQ: 9 };
+export const PANEL_BTN = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 1];   // étiquette -> bouton matriciel (panel.c)
+export const EN = { SELECT: 0, ALGO: 1, PRESETS: 2, K1: 3 };
+
+// numéro de moteur -> ses 4 réglages d'accueil (n : moteur, "A" "R" : enveloppe), son cutoff, ses 3 effets de jeu
+const e = (home, cut, fx, x = {}) => ({ home: home.map((k) => k === "A" ? 1 : k === "R" ? 4 : E + k), cut, fx, ...x });
+export const ENG = {
+  0: e([4, 5, "A", "R"], 4, ["filtre", "disto", "stutter"]), 2: e([2, 3, 4, "R"], null, ["filtre", "echo", "stutter"]),
+  3: e([1, 2, 3, "R"], null, ["crush", "echo", "stutter"]), 4: e([0, 4, "A", "R"], 4, ["filtre", "echo", "reverb"]),
+  5: e([0, 4, 5, 2], null, ["filtre", "echo", "gate"]), 6: e([5, 6, 7, 1], 5, ["filtre", "echo", "stutter"]),
+  7: e([0, 4, 6, 7], null, ["filtre", "disto", "reverb"]), 8: e([1, 2, 3, 5], null, ["filtre", "gate", "reverb"]),
+  9: e([1, 2, 3, 4], null, ["filtre", "echo", "reverb"]), 10: e([1, 2, 3, 4], null, ["crush", "stutter", "reverb"], { oneshot: 1, lanes: 2 }),
+  11: e([2, 3, 1, "R"], 2, ["filtre", "echo", "gate"]), 12: e([2, 3, 4, 7], null, ["filtre", "echo", "reverb"], { ownenv: 1, sheets: 10 }),
+  13: e([0, 1, 3, 6], 7, ["filtre", "stutter", "echo"], { slices: 1 }), 14: e([0, 1, 2, 3], null, ["crush", "echo", "stutter"], { oneshot: 1, lanes: 1, sheet: 1 }),
+};
+export const engOf = (n) => ENG[n] || ENG[0];
+
+// Les pages, dans l'ordre du FM-1. on(e) : visible sur ce moteur. pad : colonnes réunies en XY. hid : page que l'app ne
+// montre pas encore mais que SELECT traverse (w : ses crans, 1 par défaut)
+const mel = (e) => !e.oneshot, env = (e) => !e.oneshot && !e.ownenv;
+export const FAM = {
+  ENV: { btn: B.ENV, pages: [{ t: "Env", ids: [1, 2, 3, 4], env: 1, on: env }, { t: "Env 2", ids: [97, 98, 99, 100], env: 1, on: env }] },
+  LFO: { btn: B.LFO, pages: [{ t: "LFO", ids: [9, 10, 11, 12] }, { t: "LFO 2", ids: [117, 118, 119, 126] }] },
+  FX: { btn: B.FX, pages: [{ t: "Mix", ids: [33, 34, 35, 36], pad: [0, 2] }, { t: "Delay", ids: [35, G + 4, G + 5, G + 6], pad: [2] },
+    { t: "Reverb", ids: [36, G + 24, G + 8, G + 9], pad: [2] }, { t: "Drive", ids: [33, 95, 96, null] }, { t: "Insert", ids: [121, 122, 123, 124], pad: [2] },
+    { t: "Slicer", ids: [45, 46, 47, 48] }, { t: "Duck", ids: [92, 93, 94, null], pad: [1] }] },
+  SCL: { btn: B.SCL, pages: [{ t: "Gamme", ids: [25, 26, 27, 28], on: mel }, { t: "Accord", ids: [81, 82, 138, 139], on: mel }, { t: "Follow", ids: [135, 136, 137, null], on: mel }] },
+  EDIT: { btn: B.EDIT, pages: [{ t: "Moteur 1", ids: [E, E + 1, E + 2, E + 3] }, { t: "Moteur 2", ids: [E + 4, E + 5, E + 6, E + 7] },
+    { hid: 1, w: 10, on: (e) => e.sheets }, { hid: 1, on: (e) => e.lanes === 2 }, { hid: 1, w: "dx", on: (e) => e.sheet }, { hid: 1, on: (e) => e.lanes }, { hid: 1, on: (e) => e.slices },
+    { t: "Voix", ids: [37, 38, 41, 42], on: mel }, { t: "Voix 2", ids: [43, 44, 120, null], on: mel }] },
+  ARP: { btn: B.ARP, pages: [{ t: "Arp", ids: [17, 18, 19, 20] }, { t: "Arp 2", ids: [21, 22, 23, 24] }] },
+};
+export const ZONES = [["Essentiel", null], ["Moteur", "EDIT"], ["Enveloppe", "ENV"], ["LFO", "LFO"], ["Effets", "FX"], ["Accord", "SCL"], ["Arp", "ARP"]];
+export const vis = (fam, e) => FAM[fam].pages.filter((p) => !p.on || p.on(e));
+export const shown = (fam, e) => vis(fam, e).filter((p) => !p.hid);
+// crans de SELECT depuis la première page de la famille
+export function detents(fam, page, e) { let n = 0; for (const p of vis(fam, e)) { if (p === page) break; n += typeof p.w === "number" ? p.w : 1; } return n; }
+
+// Effets de jeu. a : dosage 0..1 ; b(id) : la valeur d'origine. Rend [[id, valeur]...], dans l'ordre d'envoi.
+const up = (id) => (a, b) => [[id, b(id) + (127 - b(id)) * a]];
+const ins = (type, f) => (a) => [[P.IMIX, 127], ...f(a), [P.ITYPE, type]];
+export const FX = {
+  filtre: { n: "Filtre", f: (a, b, en) => en.cut != null && engOf(en.id).cut != null ? [[E + en.cut, b(E + en.cut) * (1 - a)]] : ins(9, (a) => [[P.IA, 118 - a * 100], [P.IB, 60], [P.IC, 0]])(a) },
+  disto: { n: "Disto", f: up(P.DIST) }, echo: { n: "Écho", f: up(P.DLY) }, reverb: { n: "Reverb", f: up(P.REV) },
+  crush: { n: "Bitcrush", f: ins(5, (a) => [[P.IA, 64 - a * 48], [P.IB, 110 - a * 85], [P.IC, 127]]) },
+  stutter: { n: "Stutter", steps: ["1/8", "1/16", "1/32"], f: (a) => [[P.SLRATE, Math.min(2, Math.floor(a * 3))], [P.SLPAT, 7], [P.SLDEPTH, 127], [P.SLCR, 2]] },
+  gate: { n: "Gate", f: (a) => [[P.SLRATE, 1], [P.SLPAT, 1], [P.SLDEPTH, 30 + a * 97], [P.SLCR, 1]] },
+};
+// Effets sur tout le mix : touche du clavier (demi-tons depuis fa3) tenue avec FX
+export const MASTER = [["Repeat", [0, 2, 4], ["1/8", "1/16", "1/32"]], ["Reverse", [6]], ["Tape stop", [11]], ["Freeze", [12]]];
+
+const fix = (x, n) => x.toFixed(n);
+export function show(d, v) {
+  if (!d) return ["", ""];
+  switch (d.fmt) {
+    case F.ENUM: return [d.names[v - d.min] ?? String(v), ""];
+    case F.PCT: return [String(d.max === 100 ? v : Math.floor((v * 100 + 63) / 127)), "%"];
+    case F.BIPCT: { const p = Math.trunc(v * 100 / (v > 0 ? 63 : 64)); return [(p > 0 ? "+" : "") + p, "%"]; }
+    case F.TIME: { const m = TIME_MS_X10[v & 127] / 10; return m < 10 ? [fix(m, 1), "ms"] : m < 1000 ? [fix(m, 0), "ms"] : [fix(m / 1000, m < 10000 ? 2 : 1), "s"]; }
+    case F.HZ: { const h = LFO_HZ_X100[v & 127] / 100; return [fix(h, h < 10 ? 2 : 1), "Hz"]; }
+    case F.CUT: { const h = CUTOFF_HZ[v & 127]; return h < 1000 ? [String(h), "Hz"] : [fix(h / 1000, 1), "kHz"]; }
+    case F.DB: return v <= 0 ? ["OFF", ""] : [fix((v - 112) / 2, 1), "dB"];
+    case F.SEMI: return [(v > 0 ? "+" : "") + v, "st"];
+    case F.NOTE: return [["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][((v % 12) + 12) % 12], ""];
+    case F.ONOFF: return [v ? "ON" : "OFF", ""];
+    case F.SHAPE: return [v <= 0 ? "LP" : v === 64 ? "BP" : v >= 127 ? "HP" : String(v), ""];
+    default: return [String(v), d.unit || ""];
+  }
+}

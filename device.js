@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// L'état du FM-1 vu par l'app : lecture au branchement, suivi en direct, navigation, effets tenus.
+import { C, Link, ports, rd, str, u32, v14 } from "./midi.js";
+import { E, EN, FAM, FX, G, P, PANEL_BTN, B, detents, engOf, vis } from "./skiff.js";
+const JOURNAL = "fm1-effets-tenus";
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const store = (o) => { try { o ? localStorage.setItem(JOURNAL, JSON.stringify(o)) : localStorage.removeItem(JOURNAL); } catch { /* mode privé */ } };
+
+export class Device extends EventTarget {
+  t = []; g = []; sel = 0; desc = new Map(); edesc = new Map(); playing = false; mute = Array(6).fill(false); staged = Array(6).fill(0); launch = 1;
+  held = new Map(); loc = null; follow = false; castFails = 0; ready = false; gone = false;
+  emit(n, detail) { this.dispatchEvent(new CustomEvent(n, { detail })); }
+
+  static async open(access, progress) {
+    let seen = false;
+    for (const [i, o] of ports(access)) {
+      seen = true;
+      const d = new Device();
+      d.link = new Link(i, o, { push: (c, a) => d.push(c, a), cast: (a) => d.cast(a) });
+      try { await d.link.ask(C.INFO, [], { timeout: 700, retries: 2 }).then((a) => d.info(a)); } catch (e) { d.link.close(); if (e.user) throw e; continue; }
+      try { await d.load(progress); } catch (e) { d.close(); throw e; }
+      return d;
+    }
+    const e = new Error(seen ? "Le FM-1 est vu mais ne répond pas. Ferme l'éditeur Skiff s'il est ouvert, puis rebranche le câble." : "Aucun appareil MIDI. Branche le FM-1, allume-le, puis réessaie.");
+    e.user = true; throw e;
+  }
+  info(a) {
+    let i, s; [this.version, i] = str(a, 0);
+    const ne = a[i++]; let pc = a[i++]; this.gc = a[i++]; i++; let pe = a[i++];
+    this.engines = []; for (let k = 0; k < ne; k++) { [s, i] = str(a, i); this.engines.push(s); }
+    // blocs de fin : 49 01 = nombres larges, 59 01 = écran et panneau. On les cherche tels quels, en partant de la fin
+    const find = (tag, n) => { for (let k = a.length - 2 - n; k >= i; k--) if (a[k] === tag && a[k + 1] === 1) return a.subarray(k + 2); return null; };
+    const w = find(0x49, 4), c = find(0x59, 1);
+    if (w) { pc = w[0] | w[1] << 7; pe = w[2] | w[3] << 7; }
+    this.pc = pc; this.pe = pe; this.panel = !!(c && c[0] & 2);
+    if (pe < 140) { const e = new Error(`Firmware trop ancien (${this.version}). Il faut Skiff 2.7 ou plus.`); e.user = true; throw e; }
+  }
+  // id de l'app (G+n, E+n) -> id réel
+  id(x) { return x >= E ? this.pe + x - E : x; }
+  async readDesc(x) {
+    const id = this.id(x), sc = id >= G ? 1 : id > 127 ? 2 : 0, a = await this.link.ask(C.DESC, [sc, sc === 1 ? id - G : id & 127]);
+    const d = { fmt: a[2], min: rd(a, 3), max: rd(a, 5), def: rd(a, 7), names: [] }; let i = 9;
+    [d.label, i] = str(a, i); [d.unit, i] = str(a, i);
+    if (d.fmt === 8) while (i < a.length) { let s; [s, i] = str(a, i); d.names.push(s); }
+    return d;
+  }
+  async load(progress) {
+    const ids = new Set([P.LEVEL]); for (const f of Object.values(FAM)) for (const p of f.pages) p.ids?.forEach((x) => x !== null && x < E && ids.add(x));
+    const all = [...ids], n = all.length + 18; let k = 0; const tick = () => progress?.(++k / n);
+    await this.link.ask(C.WATCH, [3]);
+    for (const x of all) { this.desc.set(x, await this.readDesc(x)); tick(); }
+    for (let i = 0; i < 6; i++) { await this.dumpTrack(i); tick(); }
+    await this.dumpSel(); tick();
+    await this.readEngine(); tick();
+    this.bpmLock = true;
+    for (let i = 0; i < 40; i++) {                    // SELECT ne doit pas changer le tempo quand l'app navigue
+      const a = await this.link.ask(C.MDESC, [i]).catch(() => null); if (!a || a[1] === 127) break;
+      const v = rd(a, 3), [name] = str(a, 9); if (name === "BPM LOCK") { this.bpmLock = !!v; break; }
+    }
+    await this.recover(); await this.readPerform(); await this.poll();
+    this.ready = true;
+    this.timer = setInterval(() => this.poll().catch(() => {}), 700);
+  }
+  async dumpTrack(i) {
+    const a = await this.link.ask(C.TDUMP, [i]), old = this.t[i], t = this.t[i] = { eng: a[1], preset: a[2], p: [] };
+    // un autre son chargé pendant un effet : ses réglages à lui, on ne lui rend pas ceux de l'ancien
+    if (old && (old.eng !== t.eng || old.preset !== t.preset)) for (const [k, h] of this.held) if (h.t === i) this.held.delete(k);
+    for (let k = 0; k < this.pc; k++) t.p.push(rd(a, 3 + 2 * k));
+    for (const h of this.held.values()) if (h.t === i) for (const [id, b] of h.base) t.p[id] = b;   // un effet tenu : garder l'origine
+    this.mute[i] = !!t.p[P.MUTE];
+  }
+  async dumpSel() {
+    const a = await this.link.ask(C.TRACK); this.sel = a[0];
+    const d = await this.link.ask(C.DUMP); this.g = []; for (let k = 0; k < this.gc; k++) this.g.push(rd(d, 2 + 2 * (this.pc + k)));
+  }
+  async readEngine() {
+    for (let k = 0; k < 8; k++) this.edesc.set(k, await this.readDesc(E + k));
+    await this.readInsert();
+  }
+  async readInsert() { for (const x of [P.IA, P.IB, P.IC]) this.desc.set(x, await this.readDesc(x)); }
+  get eng() { return engOf(this.t[this.sel].eng); }
+  dsc(x) { return x === null ? null : x >= E ? this.edesc.get(x - E) : this.desc.get(x); }
+  val(x) { return x >= G && x < E ? this.g[x - G] : this.t[this.sel].p[this.id(x)]; }
+
+  // --- écriture
+  send(t, id, v) { return this.link.ask(C.TPARAM, [t | (id & 128 ? 64 : 0), id & 127, ...v14(v)], { key: `p${t}:${id}` }).catch(() => {}); }
+  set(x, v) {
+    const d = this.dsc(x); if (!d || d.max <= d.min) return;
+    v = Math.max(d.min, Math.min(d.max, Math.round(v)));
+    if (v === this.val(x)) return;
+    if (x >= G && x < E) { this.g[x - G] = v; this.link.ask(C.SET, [1, x - G, ...v14(v)], { key: "g" + x }).catch(() => {}); }
+    else { this.t[this.sel].p[this.id(x)] = v; const p = this.send(this.sel, this.id(x), v); if (x === P.ITYPE) p.then(() => this.readInsert()).then(() => this.emit("page"), () => {}); }
+  }
+  level(t, v) { v = Math.max(0, Math.min(127, Math.round(v))); if (v !== this.t[t].p[0]) { this.t[t].p[0] = v; this.send(t, 0, v); } }
+  async select(t) { await this.link.ask(C.TRACK, [t]); this.sel = t; await this.refresh(); }
+  async refresh() { await this.dumpSel(); await this.dumpTrack(this.sel); await this.readEngine(); this.emit("reload"); }
+
+  // --- lecture en direct
+  push(c, a) {
+    if (c === C.CHANGED) {
+      const x = a[0] === 1 ? G + a[1] : a[1] + (a[0] === 2 ? 128 : 0), v = rd(a, 2);
+      if (x >= G) this.g[x - G] = v; else if (this.t[this.sel]) { if (this.isHeld(this.sel, x)) return; this.t[this.sel].p[x] = v; if (x === P.MUTE) this.mute[this.sel] = !!v; }
+      if (this.ready) { this.emit("changed", { x: x >= this.pe && x < G ? E + x - this.pe : x }); if (x === P.ITYPE) this.readInsert().then(() => this.emit("page"), () => {}); }
+    } else if (c === C.TCHANGED) {
+      const t = this.t[a[0]]; if (!t) return; t.p[a[1]] = rd(a, 2); if (a[1] === P.MUTE) this.mute[a[0]] = !!rd(a, 2); this.emit("mix");
+    } else if (c === C.RELOAD && this.ready) { clearTimeout(this.rl); this.rl = setTimeout(() => this.refresh().catch(() => {}), 60); }
+  }
+  async poll() {
+    if (this.busy) return; this.busy = true;
+    try {
+      const a = await this.link.ask(C.TRANSPORT), p = !!a[1]; if (p !== this.playing) { this.playing = p; this.emit("play"); }
+      this.miss = 0; if (this.staged.some(Boolean)) await this.readPerform();
+    } catch (e) { if (!this.link.closed && (this.miss = (this.miss || 0) + 1) >= 3) this.lose(); } finally { this.busy = false; }
+  }
+  lose() { if (!this.gone) { this.close(); this.emit("lost"); } }
+  close() { this.gone = true; clearInterval(this.timer); clearTimeout(this.rl); this.link.close(); }
+  transport(op) { return this.link.ask(C.TRANSPORT, [op]).then(() => wait(60)).then(() => this.poll()); }
+
+  // --- coupures, au point de lancement du FM-1
+  perf(a) {
+    if (a[1] && a[0]) return; this.launch = a[2]; let i = a.length - 12;
+    for (let k = 0; k < 6; k++) { this.mute[k] = !!a[i++]; this.staged[k] = a[i++]; this.t[k].p[P.MUTE] = +this.mute[k]; } this.emit("mix");
+  }
+  readPerform() { return this.link.ask(C.PERFORM).then((a) => this.perf(a)); }
+  async toggle(t) {
+    this.perf(await this.link.ask(C.PERFORM, [3, t], { retries: 0 }));   // (jamais renvoyé : deux fois = annulé)
+    clearTimeout(this.pt); const go = () => { if (this.staged.some(Boolean) && !this.gone) this.pt = setTimeout(() => this.readPerform().then(go, () => {}), 90); }; go();
+  }
+  setLaunch(v) { return this.link.ask(C.PERFORM, [5, v]).then((a) => { this.launch = a[2]; this.emit("mix"); }); }
+
+  // --- effets par piste, tenus puis rendus. Le journal survit à un câble arraché
+  isHeld(t, id) { for (const h of this.held.values()) if (h.t === t && h.base.has(id)) return true; return false; }
+  base(t, id) { for (const h of this.held.values()) if (h.t === t && h.base.has(id)) return h.base.get(id); return this.t[t].p[id]; }
+  fx(t, name, amt) {
+    const key = t + name; let h = this.held.get(key); if (!h) this.held.set(key, h = { t, base: new Map(), last: new Map(), rng: new Map() });
+    const en = this.t[t].eng, list = FX[name].f(amt, (x) => this.base(t, this.id(x)), { id: en, cut: engOf(en).cut });
+    const send = []; for (const [x, v] of list) {
+      const id = this.id(x), r = Math.round(v); if (!h.base.has(id)) h.base.set(id, this.base(t, id));
+      if (h.last.get(id) !== r) { h.last.set(id, r); const g = h.rng.get(id) || [r, r]; h.rng.set(id, [Math.min(g[0], r), Math.max(g[1], r)]); send.push([id, r]); }
+    }
+    this.journal(); for (const [id, v] of send) this.send(t, id, v);      // (le journal avant l'envoi)
+  }
+  fxOff(t, name) {
+    const h = this.held.get(t + name); if (!h) return; this.held.delete(t + name);
+    // l'interrupteur (type d'insert, slicer) d'abord : pas de saut de timbre pendant le retour
+    const l = [...h.base].sort((a, b) => (b[0] === P.ITYPE || b[0] === P.SLCR) - (a[0] === P.ITYPE || a[0] === P.SLCR));
+    Promise.all(l.map(([id, b]) => this.send(t, id, b))).then(() => this.journal());
+  }
+  journal() { const o = []; for (const h of this.held.values()) for (const [id, b] of h.base) o.push([h.t, id, b, ...h.rng.get(id)]); store(o.length ? o : null); }
+  async recover() {
+    let o = null; try { o = JSON.parse(localStorage.getItem(JOURNAL)); } catch { /* rien */ }
+    if (Array.isArray(o)) for (const [t, id, b, lo, hi] of o) if (this.t[t]?.p[id] >= lo && this.t[t].p[id] <= hi && this.t[t].p[id] !== b) { await this.send(t, id, b); this.t[t].p[id] = b; this.recovered = true; }
+    store(null);
+  }
+
+  // --- panneau : boutons, touches, encodeurs simulés
+  contacts(btn, keys) { return this.link.ask(C.PANEL, [0, btn & 127, btn >> 7, keys & 127, keys >> 7 & 127, keys >> 14 & 127, keys >> 21 & 127]); }
+  enc(role, s) { return this.link.ask(C.PANEL, [1, role, s & 127], { retries: 0 }); }
+  async tap(b) { await this.contacts(1 << b, 0); await wait(30); await this.contacts(0, 0); await wait(45); }
+  // effets sur tout le mix : FX tenu + touches (keys) + KNOB 1 et 2 (xy : filtre -100..100, crush 0..100)
+  master(keys, xy) { if (!this.panel) return; this.mw = { m: keys.reduce((a, k) => a | 1 << k, 0), xy }; if (!this.mrun) this.mrun = this.masterPump().catch(() => {}).finally(() => { this.mrun = null; }); }
+  async masterPump() {
+    const s = this.ms ??= { down: false, m: 0, k: [0, 0] };
+    for (;;) {
+      const { m, xy } = this.mw, on = !!(m || xy), to = xy || [0, 0], home = s.k.every((v) => !v);
+      if (on && !s.down) { while (this.nav) await wait(20); await this.contacts(1, 0); s.down = true; await wait(25); }
+      if (m !== s.m) { await this.contacts(1, m); s.m = m; if (!on) await wait(25); continue; }
+      if (on || !home) {   // (au lâcher : ramenés à 0 d'ici, l'app sait alors toujours où ils sont)
+        const i = [0, 1].find((i) => s.k[i] !== to[i]); if (i !== undefined) { await this.turn(i, s.k, to[i], i ? 0 : -100); continue; } }
+      if (!on && s.down) { await this.contacts(0, 0); s.down = false; await wait(30); }
+      if (this.mw.m === s.m && !!(this.mw.m || this.mw.xy) === s.down && (!s.down || (this.mw.xy || [0, 0]).every((v, i) => v === s.k[i]))) return;
+    }
+  }
+  // l'accélération des potards fausserait un grand tour : un cran à rebours d'abord, le suivant compte alors tel quel
+  async turn(i, k, to, min) {
+    const d = to > k[i] ? 1 : -1, back = Math.max(min, Math.min(100, k[i] - d));
+    await this.enc(EN.K1 + i, -d); await wait(2); k[i] = back; const n = Math.max(-60, Math.min(60, to - back)); await this.enc(EN.K1 + i, n); await wait(2); k[i] = back + n;
+  }
+  // ouvre la page sur le petit écran : bouton de la famille, SELECT à fond à gauche, puis n crans
+  go(fam, page) {
+    if (!this.panel || !this.bpmLock || this.mrun || this.ms?.down) return; this.want = [fam, page]; if (this.nav) return;
+    this.nav = true;
+    (async () => {
+      while (this.want) {
+        const [f, p] = this.want; this.want = null;
+        if (!f) { if (this.loc?.fam !== null || !this.loc) { if (!this.loc) await this.tap(B.EDIT); await this.tap(B.HOME); } this.loc = { fam: null }; continue; }
+        if (this.loc?.fam === f && this.loc.page === p) continue;
+        await this.tap(FAM[f].btn); await this.enc(EN.SELECT, -40); await wait(35);
+        const n = detents(f, p, this.eng); if (n) { await this.enc(EN.SELECT, n); await wait(35); }
+        this.loc = { fam: f, page: p }; (this.lastPage ??= {})[f] = p;
+      }
+    })().catch(() => { this.loc = null; }).finally(() => setTimeout(() => { this.nav = false; if (this.want) this.go(...this.want); }, 80));
+  }
+  // --- suivi des boutons du FM-1 (les enregistrements T et K du miroir d'écran)
+  async setFollow(on) { if (!this.panel || on === this.follow || this.castFails > 3) return; this.follow = on; await this.link.ask(C.CAST, [on ? 1 : 0]).catch(() => {}); }
+  cast(a) {
+    if (a.length === 1) { this.castFails++; this.follow = false; if (this.castFails <= 3) setTimeout(() => this.wantFollow && this.setFollow(true), 500); return; }
+    const ty = u32(a, 6) >>> 24, w = u32(a, 11), s = u32(a, 16) | 0;
+    if (ty === 75) { const r = w & 255; if (r >= EN.K1 && r < 7) this.emit("knob", { k: r - EN.K1 }); else if (r === EN.SELECT && !this.nav) this.stepped(s); }
+    if (ty !== 84) return;
+    const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
+    if (dn) this.dt = now;
+    if (!up || this.nav || this.mrun || this.ms?.down || now - this.dt > 280 || b) return;      // tenu : une couche, pas une page
+    const lab = PANEL_BTN.findIndex((m) => up >> m & 1);
+    if (lab === B.HOME) { this.loc = { fam: null }; return this.emit("goto", this.loc); }
+    const f = Object.keys(FAM).find((k) => FAM[k].btn === lab);
+    if (!f) { if (lab === B.GLO || lab === B.SAVE || lab === B.SEQ) this.loc = { fam: "?" }; return; }
+    const v = vis(f, this.eng); if (!v.length) return;
+    const p = this.loc?.fam === f ? v[(v.indexOf(this.loc.page) + 1) % v.length] : this.lastPage?.[f] ?? v[0];
+    this.loc = { fam: f, page: p }; (this.lastPage ??= {})[f] = p; if (!p.hid) this.emit("goto", this.loc);
+  }
+  stepped(s) {
+    const f = this.loc?.fam; if (!f || !FAM[f] || this.loc.page?.hid) return; const v = vis(f, this.eng), p = v[Math.max(0, Math.min(v.length - 1, v.indexOf(this.loc.page) + s))];
+    this.loc = { fam: f, page: p }; (this.lastPage ??= {})[f] = p; if (!p.hid) this.emit("goto", this.loc);
+  }
+}
