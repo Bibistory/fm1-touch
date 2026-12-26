@@ -2,7 +2,7 @@
 // L'état du FM-1 vu par l'app : lecture au branchement, suivi en direct, navigation, effets tenus.
 import { C, Link, ports, rd, str, u32, v14 } from "./midi.js";
 import { E, EN, FAM, FX, G, P, PANEL_BTN, B, detents, engOf, vis } from "./skiff.js";
-const JOURNAL = "fm1-effets-tenus";
+const JOURNAL = "fm1-effets-tenus", SOLO = "fm1-solo";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const store = (o) => { try { o ? localStorage.setItem(JOURNAL, JSON.stringify(o)) : localStorage.removeItem(JOURNAL); } catch { /* mode privé */ } };
 
@@ -45,7 +45,7 @@ export class Device extends EventTarget {
     return d;
   }
   async load(progress) {
-    const ids = new Set([P.LEVEL]); for (const f of Object.values(FAM)) for (const p of f.pages) p.ids?.forEach((x) => x !== null && x < E && ids.add(x));
+    const ids = new Set([P.LEVEL, P.PAN]); for (const f of Object.values(FAM)) for (const p of f.pages) p.ids?.forEach((x) => x !== null && x < E && ids.add(x));
     const all = [...ids], n = all.length + 18; let k = 0; const tick = () => progress?.(++k / n);
     await this.link.ask(C.WATCH, [3]);
     for (const x of all) { this.desc.set(x, await this.readDesc(x)); tick(); }
@@ -91,6 +91,7 @@ export class Device extends EventTarget {
     if (x >= G && x < E) { this.g[x - G] = v; this.link.ask(C.SET, [1, x - G, ...v14(v)], { key: "g" + x }).catch(() => {}); }
     else { this.t[this.sel].p[this.id(x)] = v; const p = this.send(this.sel, this.id(x), v); if (x === P.ITYPE) p.then(() => this.readInsert()).then(() => this.emit("page"), () => {}); }
   }
+  tset(t, id, v) { const d = this.desc.get(id); v = Math.max(d.min, Math.min(d.max, Math.round(v))); if (v !== this.t[t].p[id]) { this.t[t].p[id] = v; this.send(t, id, v); } }
   level(t, v) { v = Math.max(0, Math.min(127, Math.round(v))); if (v !== this.t[t].p[0]) { this.t[t].p[0] = v; this.send(t, 0, v); } }
   async select(t) { await this.link.ask(C.TRACK, [t]); this.sel = t; await this.refresh(); }
   async refresh() { await this.dumpSel(); await this.dumpTrack(this.sel); await this.readEngine(); this.emit("reload"); }
@@ -128,9 +129,14 @@ export class Device extends EventTarget {
     this.link.ask(C.TSTEP, args, { key: "s" + id }).then((a) => { if (this.ver.get(id) === v) this.stepGot(t, i, a); }, () => { if (!this.gone) this.readStep(t, i).catch(() => {}); });
   }
   // tant que l'écran Séq est ouvert : relire en tournant, le FM-1 ne signale que les pas de la piste choisie
-  async watchSteps(range) {
-    if (this.stepsOn) { this.stepsOn = range; return; } this.stepsOn = range;
-    try { for (let r = 0; this.stepsOn && !this.gone; r++) { await this.dumpTrack(r % 6); this.emit("mix"); for (let t = 0; t < 6; t++) { const [a, b] = this.stepsOn || [0, 0]; for (let i = a; i < b && this.stepsOn; i++) { await this.readStep(t, i); if (r) await wait(12); } } } } catch { /* câble : poll s'en charge */ } finally { this.stepsOn = null; }
+  async watchSteps(range, first = 0) {
+    const run = !!this.stepsOn; this.stepsOn = { range, first }; if (run) return;       // (la boucle repart sur la nouvelle page)
+    try {
+      for (let r = 0; this.stepsOn && !this.gone; r++) {
+        const now = this.stepsOn, [a, b] = now.range; await this.dumpTrack(r % 6); this.emit("mix");
+        for (let k = 0; k < 6 && this.stepsOn === now; k++) { const t = (now.first + k) % 6; for (let i = a; i < b && this.stepsOn === now; i++) { const had = this.steps[t][i]; await this.readStep(t, i); if (had) await wait(12); } }
+      }
+    } catch { /* câble : poll s'en charge */ } finally { this.stepsOn = null; }
   }
   // tête de lecture, d'après l'horloge MIDI du FM-1 (24 par temps ; FA : départ, son premier top est le pas 1)
   clock(b) {
@@ -156,7 +162,18 @@ export class Device extends EventTarget {
     for (let k = 0; k < 6; k++) { this.mute[k] = !!a[i++]; this.staged[k] = a[i++]; this.t[k].p[P.MUTE] = +this.mute[k]; } this.emit("mix");
   }
   readPerform() { return this.link.ask(C.PERFORM).then((a) => this.perf(a)); }
+  // solo : les autres pistes coupées tout de suite, puis remises comme avant. Le journal survit à un câble arraché
+  solos = new Set(); base0 = null;
+  async solo(t) {
+    if (!this.solos.size) { if (this.staged.some(Boolean)) this.perf(await this.link.ask(C.PERFORM, [4])); this.base0 = [...this.mute]; }
+    this.solos.has(t) ? this.solos.delete(t) : this.solos.add(t);
+    const want = this.base0.map((b, i) => this.solos.size ? !this.solos.has(i) : b); this.soloKeep(want);
+    want.forEach((m, i) => { if (m !== this.mute[i]) { this.mute[i] = m; this.t[i].p[P.MUTE] = +m; this.send(i, P.MUTE, +m); } }); this.emit("mix");
+  }
+  soloKeep(now) { try { this.solos.size ? localStorage.setItem(SOLO, JSON.stringify({ base: this.base0, now })) : localStorage.removeItem(SOLO); } catch { /* mode privé */ } }
+  soloEnd() { this.solos.clear(); this.soloKeep(); }                         // garde les coupures telles qu'elles sont
   async toggle(t) {
+    if (this.solos.size) return this.solo(t);          // en solo, toucher une piste la fait entrer ou sortir
     this.perf(await this.link.ask(C.PERFORM, [3, t], { retries: 0 }));   // (jamais renvoyé : deux fois = annulé)
     clearTimeout(this.pt); const go = () => { if (this.staged.some(Boolean) && !this.gone) this.pt = setTimeout(() => this.readPerform().then(go, () => {}), 90); }; go();
   }
@@ -185,6 +202,9 @@ export class Device extends EventTarget {
     let o = null; try { o = JSON.parse(localStorage.getItem(JOURNAL)); } catch { /* rien */ }
     if (Array.isArray(o)) for (const [t, id, b, lo, hi] of o) if (this.t[t]?.p[id] >= lo && this.t[t].p[id] <= hi && this.t[t].p[id] !== b) { await this.send(t, id, b); this.t[t].p[id] = b; this.recovered = true; }
     store(null);
+    try { o = JSON.parse(localStorage.getItem(SOLO)); } catch { o = null; }
+    if (o?.now?.every((m, i) => m === this.mute[i])) for (let i = 0; i < 6; i++) if (o.base[i] !== this.mute[i]) { await this.send(i, P.MUTE, +o.base[i]); this.mute[i] = o.base[i]; this.t[i].p[P.MUTE] = +o.base[i]; this.recovered = true; }
+    this.soloKeep();
   }
 
   // --- panneau : boutons, touches, encodeurs simulés

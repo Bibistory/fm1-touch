@@ -27,7 +27,7 @@ async function connect(isDemo) {
     on("changed", ({ x }) => { paint.get(x)?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => hot([k]));
     on("page", () => { if (view === "son") page(); }); on("reload", () => { build(); tabs(); }); on("goto", follow); on("lost", lost);
     $("hi").hidden = true; $("st").textContent = `Skiff ${dev.version.replace(/^\D+/, "")}`; $("st").classList.toggle("demo", !!demo);
-    if (dev.recovered) say("Effets restés en place au dernier branchement : réglages d'origine remis.");
+    if (dev.recovered) say("Effets ou solo restés en place au dernier branchement : réglages d'origine remis.");
     else if (!dev.panel) say("Skiff 2.7 ou plus est nécessaire pour changer la page du FM-1 et pour les effets sur tout le mix.");
     else if (!dev.bpmLock) say("Active BPM LOCK dans le menu du FM-1 pour que ses pages suivent le téléphone.");
     play(); mode(view); wake();
@@ -128,25 +128,42 @@ function buildJeu() {
   offs.push(() => { if (xy) back(); });
   for (const [n, ks, names] of MASTER) { const b = el("button", "", n); let k = null; offs.push(hold(b, (v) => { const q = Math.min(ks.length - 1, Math.floor(v * ks.length)); if (ks[q] !== k) { mk.delete(k); mk.add(k = ks[q]); if (names) b.textContent = names[q]; go(); } }, () => { mk.delete(k); k = null; b.textContent = n; go(); })); M.append(b); }
   const D = el("button", "w"); D.id = "drop"; M.append(D);
-  D.onclick = async () => { const l = dropped || dev.mute.map((m, i) => m !== !!dev.staged[i] ? -1 : i).filter((i) => i >= 0); if (dropped) dropped = null; else if (l.length) dropped = l; for (const i of l) await dev.toggle(i).catch(() => {}); mixPaint(); };
+  D.onclick = async () => { dev.soloEnd(); const l = dropped || dev.mute.map((m, i) => m !== !!dev.staged[i] ? -1 : i).filter((i) => i >= 0); if (dropped) dropped = null; else if (l.length) dropped = l; for (const i of l) await dev.toggle(i).catch(() => {}); mixPaint(); };
   if (!dev.panel) M.querySelectorAll(".xy,button:not(.w)").forEach((e) => { e.style.opacity = .3; e.style.pointerEvents = "none"; });
   mixPaint = () => { tiles.forEach((b, i) => { const l = dev.t[i].p[0], o = b.children[1], [v, u] = show(dev.dsc(P.LEVEL), l); b.style.setProperty("--v", l / 127); b.classList.toggle("off", dev.mute[i]); b.classList.toggle("wait", !!dev.staged[i]); o.textContent = v; if (u) o.append(el("small", "", u)); b.children[2].textContent = dev.staged[i] ? (dev.mute[i] ? "Relance…" : "Coupe…") : dev.mute[i] ? "Muet" : ""; b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "active"}`); }); D.textContent = dropped ? "Tout relancer" : "Tout couper"; $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; };
   offAll = () => offs.forEach((f) => f()); mixPaint();
 }
+// --- Mix : par piste, volume, pan, reverb, muet, solo
+function buildMix() {
+  const M = $("mix"), pt = []; M.innerHTML = "";
+  dev.t.forEach((t, i) => {
+    const c = el("div", "strip"); c.style.setProperty("--c", COL[i]);
+    const bar = (cls, id, name, vert, f) => {
+      const e = el("div", "t " + cls, `<b>${name}</b><output></output>`), d = dev.dsc(id), n = d.max - d.min;
+      const sh = () => { const v = dev.t[i].p[id], [a, u] = id === P.PAN && !v ? ["C", ""] : show(d, v); e.style.setProperty("--v", (v - d.min) / n); e.lastChild.textContent = a; if (u) e.lastChild.append(el("small", "", u)); };
+      const go = (v) => { dev.tset(i, id, f ? f(v) : v); sh(); };
+      drag(e, () => dev.t[i].p[id], (s, dx, dy) => go(s + (vert ? dy : dx) * n * 1.1)); keys(e, (x, y) => go(dev.t[i].p[id] + x + y)); c.append(e); pt.push(sh);
+    };
+    bar("f", P.LEVEL, `T${i + 1} ${dev.engines[t.eng]}`, true); bar("fx pan", P.PAN, "Pan", false, (v) => Math.abs(v) < 5 ? 0 : v); bar("fx", P.REV, "Reverb", false);
+    const w = el("div", "two"), m = el("button", "", "Muet"), s = el("button", "", "Solo"); m.onclick = () => dev.toggle(i).catch(() => {}); s.onclick = () => dev.solo(i).catch(() => {}); w.append(m, s); c.append(w); M.append(c);
+    pt.push(() => { const so = dev.solos.has(i); c.classList.toggle("off", dev.mute[i]); m.classList.toggle("wait", !!dev.staged[i]); m.setAttribute("aria-pressed", dev.mute[i] && !dev.solos.size); s.setAttribute("aria-pressed", so); });
+  });
+  mixPaint = () => { pt.forEach((f) => f()); $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; }; mixPaint();
+}
 function play() { $("play").classList.toggle("on", dev.playing); $("play").textContent = dev.playing ? "■" : "▶"; }
 const build = () => {
-  if (view === "jeu") buildJeu(); else if (view === "son") page();
+  if (view === "jeu") buildJeu(); else if (view === "son") page(); else if (view === "mix") buildMix();
   else { offAll(); const q = buildSeq(dev, { col: COL, el, say, launch: () => { $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; } }); offAll = q.off; mixPaint = q.mix; }
 };
 function mode(v) {
   offAll(); offAll = mixPaint = () => {}; view = v; const son = v === "son";
-  for (const [b, k] of [["m0", "son"], ["m2", "seq"], ["m1", "jeu"]]) { $(b).setAttribute("aria-pressed", k === v); $(k).hidden = k !== v; }
+  for (const [b, k] of [["m0", "son"], ["m2", "seq"], ["m1", "jeu"], ["m3", "mix"]]) { $(b).setAttribute("aria-pressed", k === v); $(k).hidden = k !== v; }
   $("vw").hidden = $("tr").hidden = !son; $("keep").hidden = v !== "jeu"; $("lq").hidden = son; $("sq").hidden = v !== "seq";
   if (!dev) return; dev.wantFollow = son; dev.setFollow(son); if (v !== "seq") dev.stepsOn = null;
   build(); tabs(); if (son) open();
-  if (v === "jeu") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); })().catch(() => {}); else if (v === "seq") dev.readPerform().catch(() => {});
+  if (v === "jeu" || v === "mix") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); mixPaint(); })().catch(() => {}); else if (!son) dev.readPerform().catch(() => {});
 }
-$("m0").onclick = () => mode("son"); $("m1").onclick = () => mode("jeu"); $("m2").onclick = () => mode("seq"); $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
+$("m0").onclick = () => mode("son"); $("m1").onclick = () => mode("jeu"); $("m2").onclick = () => mode("seq"); $("m3").onclick = () => mode("mix"); $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
 $("vw").onclick = () => { flat = !flat; $("vw").textContent = flat ? "Avec les pads" : "Tout en curseurs"; page(); };
 $("keep").onclick = () => { keep = !keep; $("keep").setAttribute("aria-pressed", keep); if (!keep && view === "jeu") offAll(); };
 $("lq").onclick = () => dev.setLaunch((dev.launch + 1) % 4).catch(() => {}); $("play").onclick = () => dev.transport(dev.playing ? 2 : 1).catch(() => {});

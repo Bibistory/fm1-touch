@@ -4,7 +4,7 @@ import { TIME_MS_X10, LFO_HZ_X100, CUTOFF_HZ } from "./tables.js";
 export const F = { INT: 0, PCT: 1, BIPCT: 2, TIME: 3, HZ: 4, CUT: 5, DB: 6, SEMI: 7, ENUM: 8, BPM: 9, NOTE: 10, ONOFF: 11, SHAPE: 15 };
 export const G = 1000;                      // un id global g s'écrit G + g
 export const E = 2000;                      // un paramètre moteur n s'écrit E + n
-export const P = { LEVEL: 0, DIST: 33, CHOR: 34, DLY: 35, REV: 36, MUTE: 40, ROOT: 25, SCALE: 26, SLEN: 29, SDIV: 30, VOICE: 37, DIR: 91, SLCR: 45, SLPAT: 46, SLRATE: 47, SLDEPTH: 48, ITYPE: 121, IA: 122, IB: 123, IC: 124, IMIX: 125 };
+export const P = { LEVEL: 0, DIST: 33, CHOR: 34, DLY: 35, REV: 36, PAN: 39, MUTE: 40, ROOT: 25, SCALE: 26, SLEN: 29, SDIV: 30, VOICE: 37, DIR: 91, SLCR: 45, SLPAT: 46, SLRATE: 47, SLDEPTH: 48, ITYPE: 121, IA: 122, IB: 123, IC: 124, IMIX: 125 };
 export const B = { FX: 0, SCL: 1, ENV: 2, LFO: 3, EDIT: 4, GLO: 5, HOME: 6, SAVE: 7, ARP: 8, SEQ: 9 };
 export const PANEL_BTN = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 1];   // étiquette -> bouton matriciel (panel.c)
 export const EN = { SELECT: 0, ALGO: 1, PRESETS: 2, K1: 3 };

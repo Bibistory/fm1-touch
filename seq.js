@@ -31,10 +31,10 @@ export function buildSeq(dev, { col, el, say, launch }) {
     const i = Math.max(7, all.indexOf(top)); return { all, i, rows: all.slice(i - 7, i + 1).reverse() };
   }
   function draw() {
-    const n = Math.max(1, Math.ceil(Math.max(...(zoom === null ? dev.t.map((_, i) => len(i)) : [len(zoom)])) / 16)); pg = Math.min(pg, n - 1); dev.watchSteps([pg * 16, pg * 16 + 16]);
+    const n = Math.max(1, Math.ceil(Math.max(...(zoom === null ? dev.t.map((_, i) => len(i)) : [len(zoom)])) / 16)); pg = Math.min(pg, n - 1); dev.watchSteps([pg * 16, pg * 16 + 16], zoom ?? 0);
     head.innerHTML = ""; const btn = (h, f, a) => { const b = el("button", "", h); b.onclick = f; if (a !== undefined) b.setAttribute("aria-pressed", a); head.append(b); return b; };
-    if (zoom !== null) btn("Toutes les pistes", () => { zoom = null; draw(); });
-    if (n > 1) for (let i = 0; i < n; i++) btn(`${i * 16 + 1}–${i * 16 + 16}`, () => { pg = i; draw(); }, i === pg);
+    if (zoom !== null) btn("Toutes", () => { zoom = null; draw(); });
+    if (n > 1) for (let i = 0; i < n; i++) btn(`${i * 16 + 1}`, () => { pg = i; draw(); }, i === pg).setAttribute("aria-label", `Pas ${i * 16 + 1} à ${i * 16 + 16}`);
     if (zoom !== null && !drum(zoom)) for (const [h, d, a] of [["▲", 1, "Notes plus aiguës"], ["▼", -1, "Notes plus graves"]]) btn(h, () => { const { all, i } = noteRows(zoom); top = all[Math.max(7, Math.min(all.length - 1, i + d * 4))]; draw(); }).setAttribute("aria-label", a);
     rows = zoom === null ? dev.t.map((_, t) => ({ t })) : drum(zoom) ? LANES.map((_, l) => ({ t: zoom, l })) : noteRows(zoom).rows.map((note) => ({ t: zoom, note }));
     grid.className = "grid" + (zoom === null ? "" : " zoom"); grid.style.gridTemplateRows = `repeat(${rows.length},minmax(0,1fr))`; grid.innerHTML = ""; cells = [];
@@ -60,7 +60,9 @@ export function buildSeq(dev, { col, el, say, launch }) {
     return { ...REST, time: 0, notes: [48 + dev.t[t].p[P.ROOT]] };
   }
   function put(y, x, v) {
-    const r = rows[y], t = r.t, i = pg * 16 + x, s = at(y, x); if (!s || i >= len(t) || lit(y, x) === v) return;
+    const r = rows[y], t = r.t, i = pg * 16 + x, s = at(y, x); if (i >= len(t)) return;
+    if (!s) { const p0 = pg, z0 = zoom; dev.readStep(t, i).then(() => { if (pg === p0 && zoom === z0 && at(y, x)) put(y, x, v); }, () => {}); return; }      // pas encore lu : lire, puis poser
+    if (lit(y, x) === v) return;
     if (r.l === undefined && r.note === undefined) { if (!v) gone.set(t * 64 + i, { eng: dev.t[t].eng, s: { ...s } }); return dev.putStep(t, i, v ? fresh(t, i) : REST); }
     const b = s.time ? { ...REST, time: 0, vel: s.vel || 100 } : { ...s, notes: [...s.notes], more: [...s.more] };
     if (r.l !== undefined) { lastLane[t] = r.l; if (v) b.hit |= 1 << r.l; else { b.hit &= ~(1 << r.l); b.acc &= b.hit; b.notes = b.notes.filter((n) => lane(n) !== r.l); } }

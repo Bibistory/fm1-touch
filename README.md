@@ -4,6 +4,7 @@
 
 - **Son** : les quatre réglages alignés sur les potards 1 à 4. La page suit celle du FM-1, dans les deux sens.
 - **Séq** : les pas des six pistes au doigt, ou les notes de la piste ouverte.
+- **Mix** : volume, pan, reverb, muet et solo des six pistes.
 - **Jeu** : six pistes, trois effets tenus par piste, effets sur tout le mix. Les réglages d'origine reviennent au lâcher.
 - **Démo sans synthé** : le firmware Skiff compilé en WebAssembly (`demo/`).
 
