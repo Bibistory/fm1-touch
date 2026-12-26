@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { Device } from "./device.js";
 import { E, ENG, F, FAM, FX, MASTER, P, ZONES, engOf, show, shown } from "./skiff.js";
-import { buildSeq } from "./seq.js";
+import { buildSeq, setTab } from "./seq.js";
 const $ = (i) => document.getElementById(i), cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const COL = ["#ff5a36", "#22c3b4", "#ffbf00", "#9580ff", "#ff6fae", "#a3e635"], LAUNCH = ["boucle", "mesure", "temps", "direct"];
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, flat = false, keep = false, busy = false, wanted = false, lock = null;
@@ -81,6 +81,13 @@ function env(p, ids) {
   drag(e, () => ids.map(norm), (s, dx, dy) => { put(ids[q], s[q] + (q === 2 ? dy * 1.3 : dx * 2.2)); hot([q]); }, { down: (ev, r) => { q = Math.min(3, Math.floor((ev.clientX - r.left) / r.width * 4)); } }); p.append(e);
 }
 
+// une liste de choix, tous visibles
+function pick(p, x, cols, names, cls = "") {
+  const d = dev.dsc(x), n = d.names.length ? d.names : Array.from({ length: d.max - d.min + 1 }, (_, k) => String(d.min + k)), e = el("div", "t pick " + cls, `<b>${d.label}</b>`); e.style.setProperty("--n", cols);
+  n.forEach((v, k) => { const b = el("button", ""); b.textContent = names?.[k] ?? v; b.onclick = () => { dev.set(x, d.min + k); paint.get(x)?.(); }; e.append(b); });
+  paint.set(x, () => e.querySelectorAll("button").forEach((b, k) => b.setAttribute("aria-pressed", d.min + k === dev.val(x)))); paint.get(x)(); p.append(e); return e;
+}
+
 // --- Son
 const fam = () => ZONES[zone][1], pages = () => shown(fam(), dev.eng), cur = () => pages()[Math.min(sub[fam()] || 0, pages().length - 1)];
 function page() {
@@ -97,7 +104,10 @@ function page() {
   for (let i = 1; i < 5; i++) p.append(el("div", "k", `Potard ${i}`));
 }
 const open = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
-function follow({ fam: f, page: q }) { if (view !== "son") return; const z = ZONES.findIndex((x) => x[1] === f); if (z < 0) return; zone = z; if (f) sub[f] = Math.max(0, shown(f, dev.eng).indexOf(q)); page(); }
+function follow({ fam: f, page: q }) {
+  if (view !== "son" && view !== "seq" && view !== "arp") return;
+  if (f === "SEQ") { setTab(FAM.SEQ.pages.indexOf(q)); return mode("seq"); } if (f === "ARP") { if (view !== "arp") mode("arp"); return; }
+  const z = ZONES.findIndex((x) => x[1] === f); if (z < 0) return; zone = z; if (f) sub[f] = Math.max(0, shown(f, dev.eng).indexOf(q)); if (view === "son") page(); else mode("son"); }
 function tabs() { [...$("tr").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === dev.sel); b.style.opacity = dev.mute[i] ? .45 : 1; }); }
 $("nav").innerHTML = ZONES.map((z) => `<button>${z[0]}</button>`).join(""); [...$("nav").children].forEach((b, i) => { b.onclick = () => { zone = i; page(); open(); }; });
 $("tr").innerHTML = COL.map((c, i) => `<button style="--c:${c}" aria-label="Piste ${i + 1}">T${i + 1}</button>`).join(""); [...$("tr").children].forEach((b, i) => { b.onclick = () => dev.select(i).then(tabs).catch(() => {}); });
@@ -164,20 +174,31 @@ function buildMix() {
   });
   mixPaint = () => { pt.forEach((f) => f()); $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; }; mixPaint();
 }
+// --- Arp : les deux pages du FM-1 sur un écran, et à gauche l'arpège de chaque piste
+const lastArp = {};
+function buildArp() {
+  const A = $("arp"), side = el("div", "side"), box = el("div", "arps"), go = (i) => dev.go("ARP", FAM.ARP.pages[i]); paint = new Map(); A.innerHTML = ""; A.style.setProperty("--c", COL[dev.sel]); A.append(side, box);
+  const nm = dev.dsc(P.AMODE).names, labs = dev.t.map((t, i) => {
+    const r = el("div", "lab"); r.style.setProperty("--c", COL[i]); const b = el("button", "", `<b>T${i + 1}</b> ${dev.engines[t.eng]}`), m = el("button", "mu"); b.onclick = () => { if (dev.sel !== i) dev.select(i).catch(() => {}); };
+    m.onclick = () => { const v = dev.t[i].p[P.AMODE]; if (v) lastArp[i] = v; dev.tset(i, P.AMODE, v ? 0 : lastArp[i] || 1); paint.get(P.AMODE)(); mixPaint(); }; r.append(b, m); side.append(r); return [r, b, m]; });
+  pick(box, P.AMODE, 5, ["OFF"]); pick(box, P.ARATE, 4); pick(box, P.AOCT, 2); fader(box, 3, P.AGATE); fader(box, 0, P.ASWING); fader(box, 1, P.APROB); fader(box, 2, P.AHOLD); fader(box, 3, P.AORDER);
+  [...box.children].forEach((e, i) => e.addEventListener("pointerdown", () => go(i < 4 ? 0 : 1), true));      // la page du FM-1 suit le réglage touché
+  mixPaint = () => { labs.forEach(([r, b, m], i) => { const v = dev.t[i].p[P.AMODE]; b.setAttribute("aria-pressed", dev.sel === i); r.classList.toggle("off", !v); m.textContent = nm[v]; m.setAttribute("aria-label", `Arpège de la piste ${i + 1}`); }); paint.forEach((f) => f()); }; mixPaint();
+}
 function play() { $("play").classList.toggle("on", dev.playing); $("play").textContent = dev.playing ? "■" : "▶"; }
 const build = () => {
-  if (view === "jeu") buildJeu(); else if (view === "son") page(); else if (view === "mix") buildMix();
-  else { offAll(); const q = buildSeq(dev, { col: COL, el, say, launch: () => { $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; } }); offAll = q.off; mixPaint = q.mix; }
+  if (view === "jeu") buildJeu(); else if (view === "son") page(); else if (view === "mix") buildMix(); else if (view === "arp") buildArp();
+  else { offAll(); paint = new Map(); const q = buildSeq(dev, { col: COL, el, say, drag, fader, pick, launch: () => { $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; } }); offAll = q.off; mixPaint = () => { paint.forEach((f) => f()); q.mix(); }; }
 };
 function mode(v) {
   offAll(); offAll = mixPaint = () => {}; view = v; const son = v === "son";
-  for (const [b, k] of [["m0", "son"], ["m2", "seq"], ["m1", "jeu"], ["m3", "mix"]]) { $(b).setAttribute("aria-pressed", k === v); $(k).hidden = k !== v; }
-  $("vw").hidden = $("tr").hidden = !son; $("keep").hidden = v !== "jeu"; $("lq").hidden = son; $("sq").hidden = v !== "seq";
-  if (!dev) return; dev.wantFollow = son; dev.setFollow(son); if (v !== "seq") dev.stepsOn = null;
-  build(); tabs(); if (son) open();
-  if (v === "jeu" || v === "mix") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); mixPaint(); })().catch(() => {}); else if (!son) dev.readPerform().catch(() => {});
+  for (const [b, k] of [["m0", "son"], ["m2", "seq"], ["m4", "arp"], ["m1", "jeu"], ["m3", "mix"]]) { $(b).setAttribute("aria-pressed", k === v); $(k).hidden = k !== v; }
+  $("vw").hidden = $("tr").hidden = !son; $("keep").hidden = v !== "jeu"; $("lq").hidden = son || v === "arp";
+  if (!dev) return; dev.wantFollow = son || v === "seq" || v === "arp"; dev.setFollow(dev.wantFollow); if (v !== "seq") dev.stepsOn = null;
+  build(); tabs(); if (son) open(); if (v === "arp") dev.go("ARP", FAM.ARP.pages[0]);
+  if (v === "jeu" || v === "mix" || v === "arp") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); mixPaint(); })().catch(() => {}); else if (!son) dev.readPerform().catch(() => {});
 }
-$("m0").onclick = () => mode("son"); $("m1").onclick = () => mode("jeu"); $("m2").onclick = () => mode("seq"); $("m3").onclick = () => mode("mix"); $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
+$("m0").onclick = () => mode("son"); $("m1").onclick = () => mode("jeu"); $("m2").onclick = () => mode("seq"); $("m4").onclick = () => mode("arp"); $("m3").onclick = () => mode("mix"); $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
 $("vw").onclick = () => { flat = !flat; $("vw").textContent = flat ? "Avec les pads" : "Tout en curseurs"; page(); };
 $("keep").onclick = () => { keep = !keep; $("keep").setAttribute("aria-pressed", keep); if (!keep && view === "jeu") offAll(); };
 $("lq").onclick = () => dev.setLaunch((dev.launch + 1) % 4).catch(() => {}); $("play").onclick = () => dev.transport(dev.playing ? 2 : 1).catch(() => {});

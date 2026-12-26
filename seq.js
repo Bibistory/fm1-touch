@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // L'écran Séq. À gauche, toujours les six pistes : toucher le nom ouvre la piste, toucher « Joue » la coupe ou la relance.
 // À droite : les pas de toutes les pistes, ou les notes de la piste ouverte. Le doigt pose et retire, en glissant aussi.
-import { P } from "./skiff.js";
+import { FAM, P } from "./skiff.js";
+import { buildPat } from "./pat.js";
 const LANES = ["KICK", "SNARE", "CLAP", "CL HAT", "OP HAT", "TOM", "RIM", "BELL"], LNOTE = [36, 38, 39, 42, 46, 45, 37, 56];
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const SCALES = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 9, 10], [0, 2, 4, 5, 7, 9, 10], [0, 2, 4, 7, 9], [0, 3, 5, 7, 10], [0, 2, 3, 5, 7, 8, 11],
@@ -9,18 +10,22 @@ const SCALES = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 
 const lane = (n) => { const i = LNOTE.indexOf(n); return i >= 0 ? i : n === 35 ? 0 : n === 40 ? 1 : n === 44 ? 3 : [41, 43, 47, 48, 50].includes(n) ? 5 : 7; };
 const hits = (s) => s.time ? 0 : s.notes.reduce((m, n) => m | 1 << lane(n), s.hit), name = (n) => NAMES[n % 12] + (Math.floor(n / 12) - 1);
 const REST = { notes: [], time: 2, flags: 0, vel: 100, hit: 0, acc: 0, more: [100, 1, 0, 0, 32, 0] };
-let pg = 0, zoom = null, top = null; const gone = new Map(), lastLane = {};
+const TABS = ["Pas", "Notes", "Motif", "Auto", "Morceau"];
+let tab = 0, pg = 0, zoom = null, top = null; const gone = new Map(), lastLane = {};
 
-export function buildSeq(dev, { col, el, say, launch }) {
-  const root = document.getElementById("seq"), head = document.getElementById("sq"), drum = (t) => dev.t[t].eng === 10 || dev.t[t].eng === 14, len = (t) => dev.t[t].p[P.SLEN];
+export const setTab = (i) => { tab = i; };
+
+export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
+  const root = document.getElementById("seq"), drum = (t) => dev.t[t].eng === 10 || dev.t[t].eng === 14, len = (t) => dev.t[t].p[P.SLEN];
   const on = (s) => !!s && s.time !== 2 && (s.time === 1 || s.notes.length > 0 || s.hit > 0);
-  root.innerHTML = ""; const side = el("div", "side"), grid = el("div", "grid"); root.append(side, grid);
+  root.innerHTML = ""; const bar = el("div", "bar2"), tb = el("div", "tabs"), head = el("div"), side = el("div", "side"), body = el("div", "body"), foot = el("div", "foot"); let grid = el("div", "grid"), pat = null; head.id = "sq"; bar.append(tb, head); root.append(bar, side, body, foot); foot.hidden = true;
+  TABS.forEach((n, i) => { const b = el("button", "", n); b.onclick = () => { tab = i; if (i && i < 4 && zoom !== null && zoom !== dev.sel) return dev.select(zoom).catch(() => {}); draw(); }; tb.append(b); });
   let cells = [], rows = [], geo = "";
   // au contact du doigt, sans attendre qu'il se lève ; le clic ne sert qu'au clavier
   const press = (b, f) => { b.onpointerdown = f; b.onclick = (ev) => { if (!ev.detail) f(); }; };
   const labs = dev.t.map((t, i) => {
     const r = el("div", "lab"); r.style.setProperty("--c", col[i]); const b = el("button", "", `<b>T${i + 1}</b> ${dev.engines[t.eng]}`), m = el("button", "mu");
-    press(b, () => { zoom = zoom === i ? null : i; top = null; if (zoom !== null && dev.sel !== i) dev.select(i).catch(() => {}); draw(); });
+    press(b, () => { if (tab) { if (tab < 4 && dev.sel !== i) dev.select(i).catch(() => {}); return; } zoom = zoom === i ? null : i; top = null; if (zoom !== null && dev.sel !== i) dev.select(i).catch(() => {}); draw(); });
     press(m, () => dev.toggle(i).catch(() => {})); r.append(b, m); side.append(r); return [r, b, m];
   });
   // les lignes d'une piste mélodique : sa gamme, plus les notes déjà posées hors gamme
@@ -31,6 +36,12 @@ export function buildSeq(dev, { col, el, say, launch }) {
     const i = Math.max(7, all.indexOf(top)); return { all, i, rows: all.slice(i - 7, i + 1).reverse() };
   }
   function draw() {
+    pat?.off(); pat = null; [...tb.children].forEach((b, i) => b.setAttribute("aria-pressed", i === tab)); foot.hidden = true; body.innerHTML = ""; root.classList.toggle("song", tab === 4);
+    if (tab) {
+      dev.stepsOn = null; cells = []; rows = []; if (tab < 4) zoom = dev.sel; if (tab > 1) dev.go("SEQ", FAM.SEQ.pages[tab]); const area = el("div"); body.append(area);
+      pat = buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pick, col, scales: SCALES, lanes: LANES, name, hits, drum }); geo = key(); return mix();
+    }
+    body.append(grid);
     const n = Math.max(1, Math.ceil(Math.max(...(zoom === null ? dev.t.map((_, i) => len(i)) : [len(zoom)])) / 16)); pg = Math.min(pg, n - 1); dev.watchSteps([pg * 16, pg * 16 + 16], zoom ?? 0);
     head.innerHTML = ""; const btn = (h, f, a) => { const b = el("button", "", h); b.onclick = f; if (a !== undefined) b.setAttribute("aria-pressed", a); head.append(b); return b; };
     if (zoom !== null) btn("Toutes", () => { zoom = null; draw(); });
@@ -80,8 +91,8 @@ export function buildSeq(dev, { col, el, say, launch }) {
   grid.onpointerup = grid.onpointercancel = (ev) => fing.delete(ev.pointerId);
   let old = [];
   const heads = () => { old.forEach((e) => e.classList.remove("h")); old = []; rows.forEach((r, y) => { const x = dev.head[r.t] - pg * 16; if (x >= 0 && x < 16) { cells[y][x].classList.add("h"); old.push(cells[y][x]); } }); };
-  const mix = () => { if (key() !== geo) return draw(); labs.forEach(([r, b, m], i) => { b.setAttribute("aria-pressed", zoom === i); r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
-  const st = ({ detail: { t, i } }) => { if (i >> 4 !== pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); };
+  const mix = () => { if (key() !== geo) { if (!tab) return draw(); if (tab === 1 && [dev.sel].some((t) => key().split(",")[t * 4 + 1] !== geo.split(",")[t * 4 + 1])) return draw(); geo = key(); } pat?.mix(); labs.forEach(([r, b, m], i) => { b.setAttribute("aria-pressed", tab < 4 && zoom === i); r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
+  const st = ({ detail: { t, i } }) => { if (tab || i >> 4 !== pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); };
   dev.addEventListener("step", st); dev.addEventListener("head", heads); draw();
-  return { off() { dev.removeEventListener("step", st); dev.removeEventListener("head", heads); }, mix };
+  return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); }, mix };
 }

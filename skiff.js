@@ -4,8 +4,8 @@ import { TIME_MS_X10, LFO_HZ_X100, CUTOFF_HZ } from "./tables.js";
 export const F = { INT: 0, PCT: 1, BIPCT: 2, TIME: 3, HZ: 4, CUT: 5, DB: 6, SEMI: 7, ENUM: 8, BPM: 9, NOTE: 10, ONOFF: 11, SHAPE: 15 };
 export const G = 1000;                      // un id global g s'écrit G + g
 export const E = 2000;                      // un paramètre moteur n s'écrit E + n
-export const P = { LEVEL: 0, DIST: 33, CHOR: 34, DLY: 35, REV: 36, PAN: 39, MUTE: 40, ROOT: 25, SCALE: 26, SLEN: 29, SDIV: 30, VOICE: 37, DIR: 91, SLCR: 45, SLPAT: 46, SLRATE: 47, SLDEPTH: 48, ITYPE: 121, IA: 122, IB: 123, IC: 124, IMIX: 125 };
-export const B = { FX: 0, SCL: 1, ENV: 2, LFO: 3, EDIT: 4, GLO: 5, HOME: 6, SAVE: 7, ARP: 8, SEQ: 9 };
+export const P = { LEVEL: 0, DIST: 33, CHOR: 34, DLY: 35, REV: 36, PAN: 39, MUTE: 40, ROOT: 25, SCALE: 26, SLEN: 29, SDIV: 30, SSWING: 31, SGATE: 32, AMODE: 17, ARATE: 18, AOCT: 19, AGATE: 20, ASWING: 21, APROB: 22, AHOLD: 23, AORDER: 24, GLIDE: 38, VOICE: 37, DIR: 91, SLCR: 45, SLPAT: 46, SLRATE: 47, SLDEPTH: 48, ITYPE: 121, IA: 122, IB: 123, IC: 124, IMIX: 125 };
+export const B = { FX: 0, SCL: 1, ENV: 2, LFO: 3, EDIT: 4, GLO: 5, HOME: 6, SAVE: 7, ARP: 8, SEQ: 9, OCTDN: 12, OCTUP: 13 };
 export const PANEL_BTN = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 1];   // étiquette -> bouton matriciel (panel.c)
 export const EN = { SELECT: 0, ALGO: 1, PRESETS: 2, K1: 3 };
 
@@ -36,8 +36,9 @@ export const FAM = {
     { hid: 1, w: 10, on: (e) => e.sheets }, { hid: 1, on: (e) => e.lanes === 2 }, { hid: 1, w: "dx", on: (e) => e.sheet }, { hid: 1, on: (e) => e.lanes }, { hid: 1, on: (e) => e.slices },
     { t: "Voix", ids: [37, 38, 41, 42], on: mel }, { t: "Voix 2", ids: [43, 44, 120, null], on: mel }] },
   ARP: { btn: B.ARP, pages: [{ t: "Arp", ids: [17, 18, 19, 20] }, { t: "Arp 2", ids: [21, 22, 23, 24] }] },
+  SEQ: { btn: B.SEQ, pages: [{ t: "Pas" }, { t: "Notes" }, { t: "Motif", ids: [29, 30, 31, 32, 91] }, { t: "Auto" }, { t: "Morceau" }] },
 };
-export const ZONES = [["Essentiel", null], ["Moteur", "EDIT"], ["Enveloppe", "ENV"], ["LFO", "LFO"], ["Effets", "FX"], ["Accord", "SCL"], ["Arp", "ARP"]];
+export const ZONES = [["Essentiel", null], ["Moteur", "EDIT"], ["Enveloppe", "ENV"], ["LFO", "LFO"], ["Effets", "FX"], ["Accord", "SCL"]];
 export const vis = (fam, e) => FAM[fam].pages.filter((p) => !p.on || p.on(e));
 export const shown = (fam, e) => vis(fam, e).filter((p) => !p.hid);
 // crans de SELECT depuis la première page de la famille
@@ -55,6 +56,11 @@ export const FX = {
 };
 // Effets sur tout le mix : touche du clavier (demi-tons depuis fa3) tenue avec FX
 export const MASTER = [["Repeat 1/8", 0], ["Repeat 1/16", 2], ["Repeat 1/32", 4], ["Reverse", 6], ["Tape stop", 11], ["Freeze", 12], ["Flanger", 21], ["Vinyle", 23], ["Gate", 18], ["Dub", 19], ["Octave −", 16], ["Octave +", 14], ["Passe-bas", 7], ["Passe-haut", 9]];
+
+// Outils du séquenceur : touche blanche tenue avec SEQ (ui_tools.c). lane : agit sur la voie choisie, batterie seulement
+export const WHITE = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23], BLACK = [1, 3, 5, 8, 10, 13, 15, 17];
+export const TOOLS = [["Vider", 0], ["Inverser", 1], ["◀ Décaler", 2], ["Décaler ▶", 3], ["Hasard", 4], ["Varier", 5], ["Rythme", 6, "drum"], ["Doubler", 12], ["Moitié", 13], ["Vider la voie", 8, "lane"], ["Inverser la voie", 9, "lane"], ["Remplir la voie", 10, "lane"], ["Voie au hasard", 11, "lane"]];
+export const EUCLID = 7;
 
 const fix = (x, n) => x.toFixed(n);
 export function show(d, v) {
