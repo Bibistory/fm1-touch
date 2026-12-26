@@ -24,7 +24,7 @@ async function connect(isDemo) {
     dev = await Device.open(access, (v) => { bar.style.transform = `scaleX(${v})`; });
     wanted = !isDemo; window.fm1 = { dev, demo };
     const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail));
-    on("changed", ({ x }) => { paint.get(x)?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => hot([k]));
+    on("changed", ({ x }) => { if (view === "arp") { arpSeen = [x, performance.now()]; arpTurn(); } paint.get(x)?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => { if (view === "arp") { arpTurn(); arpKnob(k); } else hot([k]); });
     on("page", () => { if (view === "son") page(); }); on("reload", () => { build(); tabs(); }); on("goto", follow); on("lost", lost);
     $("hi").hidden = true; $("st").textContent = `Skiff ${dev.version.replace(/^\D+/, "")}`; $("st").classList.toggle("demo", !!demo);
     if (dev.recovered) say("Effets ou solo restés en place au dernier branchement : réglages d'origine remis.");
@@ -106,7 +106,7 @@ function page() {
 const open = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
 function follow({ fam: f, page: q }) {
   if (view !== "son" && view !== "seq" && view !== "arp") return;
-  if (f === "SEQ") { setTab(FAM.SEQ.pages.indexOf(q)); return mode("seq"); } if (f === "ARP") { if (view !== "arp") mode("arp"); return; }
+  if (f === "SEQ") { setTab(FAM.SEQ.pages.indexOf(q)); return mode("seq"); } if (f === "ARP") { if (view !== "arp") mode("arp"); else arpFrame(FAM.ARP.pages.indexOf(q)); return; }
   const z = ZONES.findIndex((x) => x[1] === f); if (z < 0) return; zone = z; if (f) sub[f] = Math.max(0, shown(f, dev.eng).indexOf(q)); if (view === "son") page(); else mode("son"); }
 function tabs() { [...$("tr").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === dev.sel); b.style.opacity = dev.mute[i] ? .45 : 1; }); }
 $("nav").innerHTML = ZONES.map((z) => `<button>${z[0]}</button>`).join(""); [...$("nav").children].forEach((b, i) => { b.onclick = () => { zone = i; page(); open(); }; });
@@ -174,16 +174,46 @@ function buildMix() {
   });
   mixPaint = () => { pt.forEach((f) => f()); $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; }; mixPaint();
 }
-// --- Arp : les deux pages du FM-1 sur un écran, et à gauche l'arpège de chaque piste
-const lastArp = {};
+// --- Arp : en haut les quatre potards, dessous une ligne par page du FM-1, huit cases égales. Le cadre : la page que les potards contrôlent
+const lastArp = {}; let arpFrame = () => {}, arpKnob = () => {}, arpAt = 0, arpSeen = null;
+// un réglage et un potard qui bougent ensemble disent quelle page est ouverte (les deux messages arrivent dans un ordre ou l'autre)
+const arpTurn = () => { if (!arpSeen || performance.now() - arpSeen[1] > 150) return; const i = dev.turned("ARP", arpSeen[0]); if (i >= 0) arpFrame(i); };
 function buildArp() {
-  const A = $("arp"), side = el("div", "side"), box = el("div", "arps"), go = (i) => dev.go("ARP", FAM.ARP.pages[i]); paint = new Map(); A.innerHTML = ""; A.style.setProperty("--c", COL[dev.sel]); A.append(side, box);
+  const A = $("arp"), side = el("div", "side"), box = el("div", "arps"), pgs = FAM.ARP.pages; paint = new Map(); A.innerHTML = ""; A.style.setProperty("--c", COL[dev.sel]); A.append(side, box);
   const nm = dev.dsc(P.AMODE).names, labs = dev.t.map((t, i) => {
-    const r = el("div", "lab"); r.style.setProperty("--c", COL[i]); const b = el("button", "", `<b>T${i + 1}</b> ${dev.engines[t.eng]}`), m = el("button", "mu"); b.onclick = () => { if (dev.sel !== i) dev.select(i).catch(() => {}); };
+    const r = el("div", "lab"); r.style.setProperty("--c", COL[i]); const b = el("button", "", `<b>T${i + 1}</b> <span>${dev.engines[t.eng]}</span>`), m = el("button", "mu"); b.onclick = () => { if (dev.sel !== i) dev.select(i).catch(() => {}); };
     m.onclick = () => { const v = dev.t[i].p[P.AMODE]; if (v) lastArp[i] = v; dev.tset(i, P.AMODE, v ? 0 : lastArp[i] || 1); paint.get(P.AMODE)(); mixPaint(); }; r.append(b, m); side.append(r); return [r, b, m]; });
-  pick(box, P.AMODE, 5, ["OFF"]); pick(box, P.ARATE, 4); pick(box, P.AOCT, 2); fader(box, 3, P.AGATE); fader(box, 0, P.ASWING); fader(box, 1, P.APROB); fader(box, 2, P.AHOLD); fader(box, 3, P.AORDER);
-  [...box.children].forEach((e, i) => e.addEventListener("pointerdown", () => go(i < 4 ? 0 : 1), true));      // la page du FM-1 suit le réglage touché
-  mixPaint = () => { labs.forEach(([r, b, m], i) => { const v = dev.t[i].p[P.AMODE]; b.setAttribute("aria-pressed", dev.sel === i); r.classList.toggle("off", !v); m.textContent = nm[v]; m.setAttribute("aria-label", `Arpège de la piste ${i + 1}`); }); paint.forEach((f) => f()); }; mixPaint();
+  // longue liste : le choix en grand, deux flèches, et « Liste » ouvre tous les choix sur tout l'écran
+  const long = (p, x, cols) => {
+    const d = dev.dsc(x), e = el("div", "t step", `<b>${d.label}</b><small></small><output></output><button aria-label="${d.label} précédent">◀</button><button>Liste</button><button aria-label="${d.label} suivant">▶</button>`), [dn, li, up] = e.querySelectorAll("button");
+    const sh = () => { const v = dev.val(x); text(e.querySelector("output"), x); e.querySelector("small").textContent = `${v - d.min + 1} / ${d.names.length}`; dn.disabled = v <= d.min; up.disabled = v >= d.max; }, go = (k) => { dev.set(x, Math.max(d.min, Math.min(d.max, dev.val(x) + k))); paint.get(x)(); };
+    const base = () => { sh(); lb(); }; paint.set(x, base); sh(); dn.onclick = () => go(-1); up.onclick = () => go(1); p.append(e);
+    li.onclick = () => { const o = el("div", "over"), l = pick(o, x, cols), ls = paint.get(x); paint.set(x, () => { base(); ls(); }); l.addEventListener("click", (ev) => { if (ev.target.tagName !== "BUTTON") return; paint.set(x, base); base(); o.remove(); }); box.append(o); };
+  };
+  // les vitesses utiles, dans l'ordre du potard (DIV_ORDER du firmware : binaire et ternaire mêlés, du plus lent au plus rapide) ; les autres restent au potard et s'affichent en haut
+  const rate = (p, x) => {
+    const d = dev.dsc(x), e = el("div", "t pick rate", `<b>${d.label}</b><small></small>`); e.style.setProperty("--n", 3);
+    const bs = ["1/4", "1/8", "8T", "1/16", "16T", "1/32"].map((n) => { const v = d.min + d.names.indexOf(n), b = el("button", "", n); b.onclick = () => { dev.set(x, v); paint.get(x)(); }; e.append(b); return [b, v]; });
+    paint.set(x, () => { const v = dev.val(x); bs.forEach(([b, w]) => b.setAttribute("aria-pressed", v === w)); e.querySelector("small").textContent = d.names[v - d.min]; }); paint.get(x)(); p.append(e);
+  };
+  // un pourcentage : on glisse sur la barre, ou on touche un quart
+  const level = (p, x) => {
+    const d = dev.dsc(x), e = el("div", "t lvl", `<b>${d.label}</b><small></small><div class="lvb"></div>`), bar = e.lastChild, bs = [25, 50, 75, 100].map((q) => { const v = Math.round(q / 100 * d.max), b = el("button", "", String(q)); b.onclick = () => { dev.set(x, v); paint.get(x)(); }; e.append(b); return [b, v]; });
+    paint.set(x, () => { bar.style.setProperty("--v", norm(x)); const [v, u] = show(d, dev.val(x)); e.querySelector("small").textContent = `${v} ${u || ""}`; bs.forEach(([b, w]) => b.setAttribute("aria-pressed", dev.val(x) === w)); }); paint.get(x)();
+    drag(bar, () => norm(x), (s, dx) => put(x, s + dx)); bar.setAttribute("aria-label", d.label); keys(bar, (a, b) => put(x, norm(x) + (a + b) / (d.max - d.min))); p.append(e);
+  };
+  const lb = () => labs.forEach(([r, b, m], i) => { const v = dev.t[i].p[P.AMODE]; b.setAttribute("aria-pressed", dev.sel === i); r.classList.toggle("off", !v); m.textContent = nm[v]; m.setAttribute("aria-label", `Arpège de la piste ${i + 1}`); });
+  const kh = el("div", "khead", [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")); box.append(kh);
+  const go = (i) => { if (dev.panel && dev.bpmLock) arpFrame(i); dev.go("ARP", pgs[i]); };
+  const P2 = pgs.map((q, i) => {
+    const p = el("section", "apg"); p.setAttribute("aria-label", `Page ${i + 1} du FM-1`); box.append(p);
+    q.ids.forEach((x, k) => { if (x === P.AMODE) long(p, x, 5); else if (x === P.ARATE) rate(p, x); else if (x === P.AOCT) pick(p, x, 2); else if (cont(x)) level(p, x); else fader(p, k, x); });
+    p.addEventListener("pointerdown", () => go(i), true); return p;                      // la page du FM-1 suit la case touchée
+  });
+  arpFrame = (i) => { arpAt = i; if (i) box.querySelector(".over")?.remove(); P2.forEach((p, k) => p.classList.toggle("act", k === i)); };
+  arpKnob = (k) => { for (const e of [P2[arpAt].children[k], kh.children[k]]) { e.classList.add("hot"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("hot"), 700); } };
+  arpFrame(dev.loc?.fam === "ARP" ? Math.max(0, pgs.indexOf(dev.loc.page)) : 0);
+  mixPaint = () => { lb(); paint.forEach((f) => f()); }; mixPaint();
 }
 function play() { $("play").classList.toggle("on", dev.playing); $("play").textContent = dev.playing ? "■" : "▶"; }
 const build = () => {
@@ -195,11 +225,11 @@ function mode(v) {
   for (const [b, k] of [["m0", "son"], ["m2", "seq"], ["m4", "arp"], ["m1", "jeu"], ["m3", "mix"]]) { $(b).setAttribute("aria-pressed", k === v); $(k).hidden = k !== v; }
   $("vw").hidden = $("tr").hidden = !son; $("keep").hidden = v !== "jeu"; $("lq").hidden = son || v === "arp";
   if (!dev) return; dev.wantFollow = son || v === "seq" || v === "arp"; dev.setFollow(dev.wantFollow); if (v !== "seq") dev.stepsOn = null;
-  build(); tabs(); if (son) open(); if (v === "arp") dev.go("ARP", FAM.ARP.pages[0]);
+  build(); tabs(); if (son) open(); if (v === "arp") dev.go("ARP", dev.loc?.fam === "ARP" ? dev.loc.page : FAM.ARP.pages[0]);
   if (v === "jeu" || v === "mix" || v === "arp") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); mixPaint(); })().catch(() => {}); else if (!son) dev.readPerform().catch(() => {});
 }
 $("m0").onclick = () => mode("son"); $("m1").onclick = () => mode("jeu"); $("m2").onclick = () => mode("seq"); $("m4").onclick = () => mode("arp"); $("m3").onclick = () => mode("mix"); $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
-$("vw").onclick = () => { flat = !flat; $("vw").textContent = flat ? "Avec les pads" : "Tout en curseurs"; page(); };
+$("vw").onclick = () => { flat = !flat; $("vw").textContent = flat ? "Pads" : "Curseurs"; page(); };
 $("keep").onclick = () => { keep = !keep; $("keep").setAttribute("aria-pressed", keep); if (!keep && view === "jeu") offAll(); };
 $("lq").onclick = () => dev.setLaunch((dev.launch + 1) % 4).catch(() => {}); $("play").onclick = () => dev.transport(dev.playing ? 2 : 1).catch(() => {});
 const full = () => { if (!document.fullscreenElement && matchMedia("(pointer:coarse)").matches) document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); };

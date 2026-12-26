@@ -4,7 +4,7 @@
 
 - **Son** : les quatre réglages alignés sur les potards 1 à 4. La page suit celle du FM-1, dans les deux sens.
 - **Séq** : Pas (les six pistes, ou les notes de l'une), Notes (hauteur, départ, longueur, force, chance, condition, répétition, décalage), Motif (longueur, division, swing, sens, outils, Euclide), Auto (automation au doigt), Morceau (cases, scènes).
-- **Arp** : tout l'arpégiateur sur un écran.
+- **Arp** : les deux pages du FM-1, une ligne chacune sous les quatre potards ; le cadre suit SELECT.
 - **Mix** : volume, pan, reverb, muet et solo des six pistes.
 - **Jeu** : six pistes, trois effets tenus par piste, effets sur tout le mix. Les réglages d'origine reviennent au lâcher.
 - **Démo sans synthé** : le firmware Skiff compilé en WebAssembly (`demo/`).

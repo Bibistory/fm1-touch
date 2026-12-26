@@ -310,7 +310,7 @@ export class Device extends EventTarget {
   cast(a) {
     if (a.length === 1) { this.castFails++; this.follow = false; if (this.castFails <= 3) setTimeout(() => this.wantFollow && this.setFollow(true), 500); return; }
     const ty = u32(a, 6) >>> 24, w = u32(a, 11), s = u32(a, 16) | 0;
-    if (ty === 75) { const r = w & 255; if (r >= EN.K1 && r < 7) this.emit("knob", { k: r - EN.K1 }); else if (r === EN.SELECT && !this.nav) this.stepped(s); }
+    if (ty === 75) { const r = w & 255; if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
     if (ty !== 84) return;
     const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
     if (dn) this.dt = now;
@@ -323,7 +323,13 @@ export class Device extends EventTarget {
     const p = this.loc?.fam === f ? v[(v.indexOf(this.loc.page) + 1) % v.length] : this.lastPage?.[f] ?? v[0];
     this.loc = { fam: f, page: p }; (this.lastPage ??= {})[f] = p; if (!p.hid) this.emit("goto", this.loc);
   }
+  // un potard vient de changer le réglage x : la page du FM-1 est forcément la sienne (rattrape un cran de SELECT manqué)
+  turned(fam, x) {
+    const i = FAM[fam].pages.findIndex((p) => p.ids?.includes(x)); if (i < 0 || this.nav || performance.now() - (this.kt || -1e4) > 150 || performance.now() - (this.st || -1e4) < 400) return -1;
+    this.loc = { fam, page: FAM[fam].pages[i] }; return i;
+  }
   stepped(s) {
+    this.st = performance.now();
     const f = this.loc?.fam; if (!f || !FAM[f] || this.loc.page?.hid) return; const v = vis(f, this.eng), p = v[Math.max(0, Math.min(v.length - 1, v.indexOf(this.loc.page) + s))];
     this.loc = { fam: f, page: p }; (this.lastPage ??= {})[f] = p; if (!p.hid) this.emit("goto", this.loc);
   }
