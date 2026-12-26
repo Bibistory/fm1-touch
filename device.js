@@ -8,7 +8,7 @@ const store = (o) => { try { o ? localStorage.setItem(JOURNAL, JSON.stringify(o)
 
 export class Device extends EventTarget {
   t = []; g = []; sel = 0; desc = new Map(); edesc = new Map(); playing = false; mute = Array(6).fill(false); staged = Array(6).fill(0); launch = 1;
-  held = new Map(); loc = null; follow = false; castFails = 0; ready = false; gone = false;
+  steps = Array.from({ length: 6 }, () => []); head = Array(6).fill(-1); tick = null; ver = new Map(); held = new Map(); loc = null; follow = false; castFails = 0; ready = false; gone = false;
   emit(n, detail) { this.dispatchEvent(new CustomEvent(n, { detail })); }
 
   static async open(access, progress) {
@@ -16,7 +16,7 @@ export class Device extends EventTarget {
     for (const [i, o] of ports(access)) {
       seen = true;
       const d = new Device();
-      d.link = new Link(i, o, { push: (c, a) => d.push(c, a), cast: (a) => d.cast(a) });
+      d.link = new Link(i, o, { push: (c, a) => d.push(c, a), cast: (a) => d.cast(a), clock: (b) => d.clock(b) });
       try { await d.link.ask(C.INFO, [], { timeout: 700, retries: 2 }).then((a) => d.info(a)); } catch (e) { d.link.close(); if (e.user) throw e; continue; }
       try { await d.load(progress); } catch (e) { d.close(); throw e; }
       return d;
@@ -103,18 +103,52 @@ export class Device extends EventTarget {
       if (this.ready) { this.emit("changed", { x: x >= this.pe && x < G ? E + x - this.pe : x }); if (x === P.ITYPE) this.readInsert().then(() => this.emit("page"), () => {}); }
     } else if (c === C.TCHANGED) {
       const t = this.t[a[0]]; if (!t) return; t.p[a[1]] = rd(a, 2); if (a[1] === P.MUTE) this.mute[a[0]] = !!rd(a, 2); this.emit("mix");
+    } else if (c === C.STEP) { if (this.stepsOn) this.readStep(a[1] ?? this.sel, a[0]).catch(() => {});
     } else if (c === C.RELOAD && this.ready) { clearTimeout(this.rl); this.rl = setTimeout(() => this.refresh().catch(() => {}), 60); }
   }
   async poll() {
     if (this.busy) return; this.busy = true;
     try {
-      const a = await this.link.ask(C.TRANSPORT), p = !!a[1]; if (p !== this.playing) { this.playing = p; this.emit("play"); }
+      const a = await this.link.ask(C.TRANSPORT), p = !!a[1]; if (p !== this.playing) { this.playing = p; if (!p) this.stopHead(); this.emit("play"); }
       this.miss = 0; if (this.staged.some(Boolean)) await this.readPerform();
     } catch (e) { if (!this.link.closed && (this.miss = (this.miss || 0) + 1) >= 3) this.lose(); } finally { this.busy = false; }
   }
   lose() { if (!this.gone) { this.close(); this.emit("lost"); } }
   close() { this.gone = true; clearInterval(this.timer); clearTimeout(this.rl); this.link.close(); }
   transport(op) { return this.link.ask(C.TRANSPORT, [op]).then(() => wait(60)).then(() => this.poll()); }
+
+  // --- pas du séquenceur. Un pas : n, notes, type (0 note, 1 liaison, 2 silence), hit et acc (voies de batterie)
+  stepOf(a) { return { notes: [...a.subarray(1, 5)].slice(0, a[0]), time: a[5], flags: a[6], vel: a[7], hit: a[8] | (a[10] & 1) << 7, acc: a[9] | (a[10] & 2) << 6, more: [...a.subarray(11)] }; }
+  stepGot(t, i, a) { const s = this.stepOf(a.subarray(2)), k = JSON.stringify(s); if (this.steps[t][i]?.k !== k) { s.k = k; this.steps[t][i] = s; this.emit("step", { t, i }); } }
+  async readStep(t, i) { const id = t * 64 + i, v = this.ver.get(id) || 0, a = await this.link.ask(C.TSTEP, [t, i], { key: "r" + id }); if ((this.ver.get(id) || 0) === v) this.stepGot(t, i, a); }
+  putStep(t, i, s) {
+    const id = t * 64 + i, v = (this.ver.get(id) || 0) + 1, n = s.notes.slice(0, 4); this.ver.set(id, v); s = { ...s, notes: n, k: null }; this.steps[t][i] = s; this.emit("step", { t, i });
+    const args = [t, i, n.length, ...[0, 1, 2, 3].map((k) => n[k] || 0), s.time, s.flags, s.vel || 100, s.hit & 127, s.acc & 127, s.hit >> 7 | s.acc >> 7 << 1, ...s.more];
+    // (la réponse est l'état réel : une lecture de morceau enchaîné refuse les écritures)
+    this.link.ask(C.TSTEP, args, { key: "s" + id }).then((a) => { if (this.ver.get(id) === v) this.stepGot(t, i, a); }, () => { if (!this.gone) this.readStep(t, i).catch(() => {}); });
+  }
+  // tant que l'écran Séq est ouvert : relire en tournant, le FM-1 ne signale que les pas de la piste choisie
+  async watchSteps(range) {
+    if (this.stepsOn) { this.stepsOn = range; return; } this.stepsOn = range;
+    try { for (let r = 0; this.stepsOn && !this.gone; r++) { await this.dumpTrack(r % 6); this.emit("mix"); for (let t = 0; t < 6; t++) { const [a, b] = this.stepsOn || [0, 0]; for (let i = a; i < b && this.stepsOn; i++) { await this.readStep(t, i); if (r) await wait(12); } } } } catch { /* câble : poll s'en charge */ } finally { this.stepsOn = null; }
+  }
+  // tête de lecture, d'après l'horloge MIDI du FM-1 (24 par temps ; FA : départ, son premier top est le pas 1)
+  clock(b) {
+    if (b === 0xFA) { this.tick = -1; this.back = Array(6).fill(false); return; }
+    if (b === 0xFC) return this.stopHead();
+    if (b !== 0xF8 || this.tick === null) return;
+    const n = ++this.tick; let ch = false;
+    for (let t = 0; t < 6 && this.t[t]; t++) {
+      const p = this.t[t].p, len = Math.max(1, p[P.SLEN]), d = p[P.DIR], h = this.head[t]; if (n % [24, 12, 6, 3, 8, 4, 48, 96, 192, 384][p[P.SDIV]]) continue;
+      if (d === 3) this.head[t] = -1; else if (!n || h < 0) this.head[t] = d === 1 ? len - 1 : 0;
+      else if (d === 1) this.head[t] = h ? h - 1 : len - 1;
+      else if (d === 2 && len > 1) { if (h >= len - 1) this.back[t] = true; else if (!h) this.back[t] = false; this.head[t] = h + (this.back[t] ? -1 : 1); }
+      else this.head[t] = (h + 1) % len;
+      ch = true;
+    }
+    if (ch) this.emit("head");
+  }
+  stopHead() { this.tick = null; this.head.fill(-1); this.emit("head"); }
 
   // --- coupures, au point de lancement du FM-1
   perf(a) {

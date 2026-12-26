@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { Device } from "./device.js";
 import { E, ENG, F, FAM, FX, MASTER, P, ZONES, engOf, show, shown } from "./skiff.js";
+import { buildSeq } from "./seq.js";
 const $ = (i) => document.getElementById(i), cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const COL = ["#ff5a36", "#22c3b4", "#ffbf00", "#9580ff", "#ff6fae", "#a3e635"], LAUNCH = ["boucle", "mesure", "temps", "direct"];
-let dev = null, access = null, demo = null, jeu = false, zone = 0, sub = {}, flat = false, keep = false, busy = false, wanted = false, lock = null;
+let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, flat = false, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
 let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
@@ -24,18 +25,18 @@ async function connect(isDemo) {
     wanted = !isDemo; window.fm1 = { dev, demo };
     const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail));
     on("changed", ({ x }) => { paint.get(x)?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => hot([k]));
-    on("page", () => { if (!jeu) page(); }); on("reload", () => { if (jeu) buildJeu(); else page(); tabs(); }); on("goto", follow); on("lost", lost);
+    on("page", () => { if (view === "son") page(); }); on("reload", () => { build(); tabs(); }); on("goto", follow); on("lost", lost);
     $("hi").hidden = true; $("st").textContent = `Skiff ${dev.version.replace(/^\D+/, "")}`; $("st").classList.toggle("demo", !!demo);
     if (dev.recovered) say("Effets restés en place au dernier branchement : réglages d'origine remis.");
     else if (!dev.panel) say("Skiff 2.7 ou plus est nécessaire pour changer la page du FM-1 et pour les effets sur tout le mix.");
     else if (!dev.bpmLock) say("Active BPM LOCK dans le menu du FM-1 pour que ses pages suivent le téléphone.");
-    play(); mode(jeu); wake();
+    play(); mode(view); wake();
   } catch (e) { console.error(e); dev = null; if (isDemo) { demo?.stop(); demo = access = null; } $("msg").textContent = e.user ? e.message : `Connexion interrompue (${e.message}). Rebranche le câble et réessaie.`; $("msg").classList.add("err"); }
   finally { busy = false; $("bar").style.visibility = "hidden"; }
 }
 function lost() { dev = null; offAll = () => {}; $("hi").hidden = false; $("msg").textContent = "Le FM-1 ne répond plus. Rebranche le câble : la connexion reprend toute seule. Sinon, touche Connecter."; $("msg").classList.add("err"); }
 async function wake() { try { lock = await navigator.wakeLock.request("screen"); } catch { /* sans verrou d'écran */ } }
-document.addEventListener("visibilitychange", () => { if (document.hidden) offAll(); else if (dev) wake(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { if (view === "jeu") offAll(); } else if (dev) wake(); });
 
 // --- gestes. Relatifs : la valeur part de là où elle était, sans saut
 function drag(e, get, set, opt = {}) {
@@ -96,7 +97,7 @@ function page() {
   for (let i = 1; i < 5; i++) p.append(el("div", "k", `Potard ${i}`));
 }
 const open = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
-function follow({ fam: f, page: q }) { if (jeu) return; const z = ZONES.findIndex((x) => x[1] === f); if (z < 0) return; zone = z; if (f) sub[f] = Math.max(0, shown(f, dev.eng).indexOf(q)); page(); }
+function follow({ fam: f, page: q }) { if (view !== "son") return; const z = ZONES.findIndex((x) => x[1] === f); if (z < 0) return; zone = z; if (f) sub[f] = Math.max(0, shown(f, dev.eng).indexOf(q)); page(); }
 function tabs() { [...$("tr").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === dev.sel); b.style.opacity = dev.mute[i] ? .45 : 1; }); }
 $("nav").innerHTML = ZONES.map((z) => `<button>${z[0]}</button>`).join(""); [...$("nav").children].forEach((b, i) => { b.onclick = () => { zone = i; page(); open(); }; });
 $("tr").innerHTML = COL.map((c, i) => `<button style="--c:${c}" aria-label="Piste ${i + 1}">T${i + 1}</button>`).join(""); [...$("tr").children].forEach((b, i) => { b.onclick = () => dev.select(i).then(tabs).catch(() => {}); });
@@ -133,17 +134,24 @@ function buildJeu() {
   offAll = () => offs.forEach((f) => f()); mixPaint();
 }
 function play() { $("play").classList.toggle("on", dev.playing); $("play").textContent = dev.playing ? "■" : "▶"; }
-function mode(j) {
-  offAll(); jeu = j; $("son").hidden = j; $("jeu").hidden = !j; $("m0").setAttribute("aria-pressed", !j); $("m1").setAttribute("aria-pressed", j); $("vw").hidden = $("tr").hidden = j; $("keep").hidden = $("lq").hidden = !j;
-  if (!dev) return; dev.wantFollow = !j; dev.setFollow(!j);
-  if (j) { buildJeu(); (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); })().catch(() => {}); } else { offAll = () => {}; mixPaint = () => {}; page(); tabs(); open(); }
+const build = () => {
+  if (view === "jeu") buildJeu(); else if (view === "son") page();
+  else { offAll(); const q = buildSeq(dev, { col: COL, el, say, launch: () => { $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; } }); offAll = q.off; mixPaint = q.mix; }
+};
+function mode(v) {
+  offAll(); offAll = mixPaint = () => {}; view = v; const son = v === "son";
+  for (const [b, k] of [["m0", "son"], ["m2", "seq"], ["m1", "jeu"]]) { $(b).setAttribute("aria-pressed", k === v); $(k).hidden = k !== v; }
+  $("vw").hidden = $("tr").hidden = !son; $("keep").hidden = v !== "jeu"; $("lq").hidden = son; $("sq").hidden = v !== "seq";
+  if (!dev) return; dev.wantFollow = son; dev.setFollow(son); if (v !== "seq") dev.stepsOn = null;
+  build(); tabs(); if (son) open();
+  if (v === "jeu") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); })().catch(() => {}); else if (v === "seq") dev.readPerform().catch(() => {});
 }
-$("m0").onclick = () => mode(false); $("m1").onclick = () => mode(true); $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
+$("m0").onclick = () => mode("son"); $("m1").onclick = () => mode("jeu"); $("m2").onclick = () => mode("seq"); $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
 $("vw").onclick = () => { flat = !flat; $("vw").textContent = flat ? "Avec les pads" : "Tout en curseurs"; page(); };
-$("keep").onclick = () => { keep = !keep; $("keep").setAttribute("aria-pressed", keep); if (!keep) offAll(); };
+$("keep").onclick = () => { keep = !keep; $("keep").setAttribute("aria-pressed", keep); if (!keep && view === "jeu") offAll(); };
 $("lq").onclick = () => dev.setLaunch((dev.launch + 1) % 4).catch(() => {}); $("play").onclick = () => dev.transport(dev.playing ? 2 : 1).catch(() => {});
 const full = () => { if (!document.fullscreenElement && matchMedia("(pointer:coarse)").matches) document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); };
 $("fs").onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); };
 document.addEventListener("fullscreenchange", () => { $("fs").hidden = !!document.fullscreenElement; }); if (matchMedia("(display-mode:fullscreen)").matches) $("fs").hidden = true;
-document.addEventListener("contextmenu", (e) => e.preventDefault()); mode(false);
+document.addEventListener("contextmenu", (e) => e.preventDefault()); mode("son");
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

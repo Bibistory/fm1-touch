@@ -34,6 +34,9 @@ API void demo_knob(uint32_t role, int32_t n) { web_enc(role, n); }
 API uint32_t demo_page(void) { return ui.home ? 255u : ui.page; }
 API const char *demo_title(void) { return ui.home ? "HOME" : PAGES[ui.page].title; }
 API int32_t demo_param(uint32_t t, uint32_t id) { return trk[t].p[id]; }
+API uint32_t demo_seq(uint32_t t) { return trk[t].seq_idx; }
+API uint32_t demo_rt(void) { uint8_t p[4]; while (mo_take(p, 4, fm1_ticks())) if (p[1] >= 0xF8u) return p[1]; return 0; }   /* l'horloge MIDI sortante */
+API uint32_t demo_step(uint32_t t, uint32_t i, uint32_t k) { const step_t *s = &trk[t].step[i]; return k == 0u ? s->time : k == 1u ? s->n : k == 2u ? s->hit : s->note[k - 3u]; }
 API int32_t demo_perf(uint32_t k) { return k < 4u ? perf_k[k] : (int32_t)perf_held; }
 API void demo_run(uint32_t n)                              /* n trames de son (<= 64), les contacts, une demande SysEx */
 {

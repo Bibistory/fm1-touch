@@ -2,7 +2,7 @@
 // Liaison SysEx avec Skiff (protocole : web/EDITOR_PROTOCOL.md de illuminus5/skiff).
 // Règle du firmware : une seule demande à la fois, la suivante part après la réponse.
 export const C = { INFO: 1, SET: 3, DUMP: 4, DESC: 5, WATCH: 22, CHANGED: 23, RELOAD: 24, PING: 25, STEP: 26, TRACK: 27, TDUMP: 29,
-  TPARAM: 31, TCHANGED: 32, MDESC: 72, TRANSPORT: 76, PERFORM: 80, CAST: 83, PANEL: 84 };
+  TSTEP: 30, TPARAM: 31, TCHANGED: 32, MDESC: 72, TRANSPORT: 76, PERFORM: 80, CAST: 83, PANEL: 84 };
 const PUSH = new Set([C.CHANGED, C.RELOAD, C.STEP, C.TCHANGED]);
 export const v14 = (v) => { const u = Math.max(-8192, Math.min(8191, Math.round(v))) + 8192; return [u & 127, u >> 7]; };
 export const rd = (a, i) => (a[i] | a[i + 1] << 7) - 8192;
@@ -54,12 +54,13 @@ export class Link {
     this.pump();
   }
   receive(d) {
+    if (d.length === 1 && d[0] >= 0xF8) return this.on.clock?.(d[0]);
     if (d.length < 6 || d[0] !== 0xF0 || d[1] !== 0x7D || d[2] !== 0x46 || d[3] !== 0x4C) return;
     const cmd = d[4], a = d.subarray(5, d.length - 1), c = this.cur;
     if (cmd === C.CAST && (a.length === 21 || (a.length === 1 && a[0] === 127))) return this.on.cast?.(a);
     if (PUSH.has(cmd)) return this.on.push(cmd, a);
     if (!c || c.cmd !== cmd) return;
-    if ([C.DESC, C.TPARAM, C.TDUMP, C.MDESC, C.SET].includes(cmd) && c.args.slice(0, cmd === C.TDUMP || cmd === C.MDESC ? 1 : 2).some((x, i) => a[i] !== x)) return;
+    if ([C.DESC, C.TSTEP, C.TPARAM, C.TDUMP, C.MDESC, C.SET].includes(cmd) && c.args.slice(0, cmd === C.TDUMP || cmd === C.MDESC ? 1 : 2).some((x, i) => a[i] !== x)) return;
     this.done(a);
   }
   close() {

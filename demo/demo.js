@@ -16,6 +16,7 @@ export async function demoAccess() {
       if (q.length) { mem().set(q[0], x.demo_in()); if (x.demo_send(q[0].length)) q.shift(); }
       x.demo_run(44); due -= 44;
       if (ac) acc.push([new Float32Array(x.memory.buffer, x.web_out_l(), 44).slice(), new Float32Array(x.memory.buffer, x.web_out_r(), 44).slice()]);
+      for (let r; (r = x.demo_rt());) if (!api.unplugged) input.onmidimessage?.({ data: Uint8Array.of(r) });
       const n = x.demo_out_n();
       if (n && !api.unplugged) { const o = mem().slice(x.demo_out(), x.demo_out() + n); for (let i = 0; i < n;) { const e = o.indexOf(0xF7, i) + 1; if (!e) break; input.onmidimessage?.({ data: o.subarray(i, e) }); i = e; } }
     }
