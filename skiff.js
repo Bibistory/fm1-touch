@@ -54,7 +54,7 @@ export const FX = {
   gate: { n: "Gate", f: (a) => [[P.SLRATE, 1], [P.SLPAT, 1], [P.SLDEPTH, 30 + a * 97], [P.SLCR, 1]] },
 };
 // Effets sur tout le mix : touche du clavier (demi-tons depuis fa3) tenue avec FX
-export const MASTER = [["Repeat", [0, 2, 4], ["1/8", "1/16", "1/32"]], ["Reverse", [6]], ["Tape stop", [11]], ["Freeze", [12]]];
+export const MASTER = [["Repeat 1/8", 0], ["Repeat 1/16", 2], ["Repeat 1/32", 4], ["Reverse", 6], ["Tape stop", 11], ["Freeze", 12], ["Flanger", 21], ["Vinyle", 23], ["Gate", 18], ["Dub", 19], ["Octave −", 16], ["Octave +", 14], ["Passe-bas", 7], ["Passe-haut", 9]];
 
 const fix = (x, n) => x.toFixed(n);
 export function show(d, v) {

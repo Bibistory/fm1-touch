@@ -108,28 +108,42 @@ function hold(e, on, off) {
   e.addEventListener("pointerdown", (ev) => { if (id !== null) return; if (lat) return stop(); id = ev.pointerId; e.setPointerCapture(id); e.classList.add("on"); mv(ev); });
   const mv = (ev) => { if (ev.pointerId !== id) return; const r = e.getBoundingClientRect(), v = cl((ev.clientX - r.left) / r.width, .06); e.style.setProperty("--v", v); on(v); };
   const up = (ev) => { if (ev.pointerId !== id) return; id = null; if (keep && ev.type === "pointerup") lat = true; else stop(); };
-  e.addEventListener("pointermove", mv); e.addEventListener("pointerup", up); e.addEventListener("pointercancel", up); return () => { if (id !== null || lat) stop(); };
+  e.addEventListener("pointermove", mv); e.addEventListener("pointerup", up); e.addEventListener("pointercancel", up); e.addEventListener("lostpointercapture", up); return () => { if (id !== null || lat) stop(); };
 }
-let dropped = null;
+let dropped = null; const live = { dep: 100, shi: 0 };
 function buildJeu() {
-  offAll(); const J = $("jeu"), offs = [], mk = new Set(); let xy = null; J.innerHTML = ""; const tiles = [];
+  offAll(); const J = $("jeu"), offs = []; J.innerHTML = ""; const tiles = [], Q = el("div", "cols"); J.append(Q);
   dev.t.forEach((t, i) => {
-    const c = el("div", "col"); c.style.setProperty("--c", COL[i]); const b = el("div", "t f mix", `<b>T${i + 1} ${dev.engines[t.eng]}</b><output></output><small></small>`); b.setAttribute("role", "button");
+    const c = el("div", "col"); c.style.setProperty("--c", COL[i]); const b = el("div", "t f mix", `<b>T${i + 1} <i>${dev.engines[t.eng]}</i></b><output></output><small></small>`); b.setAttribute("role", "button");
     const tap = () => dev.toggle(i).catch(() => {});
     drag(b, () => dev.t[i].p[0], (s, _, dy) => { dev.level(i, s + dy * 127); mixPaint(); }, { up: (m, x) => { if (!m && !x) tap(); } });
     keys(b, (x, y) => { dev.level(i, dev.t[i].p[0] + x + y); mixPaint(); }); b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tap(); } });
     c.append(b); tiles.push(b);
     for (const n of engOf(t.eng).fx) { const f = el("div", "t fx", `<b>${FX[n].n}</b>`), lab = f.firstChild; offs.push(hold(f, (v) => { dev.fx(i, n, v); if (FX[n].steps) lab.textContent = FX[n].steps[Math.min(2, Math.floor(v * 3))]; }, () => { lab.textContent = FX[n].n; dev?.fxOff(i, n); })); c.append(f); }
-    J.append(c);
+    Q.append(c);
   });
-  const M = el("div", "", '<div class="t xy" style="--x:.5;--y:0"><i class="v"></i><i class="h"></i><i class="p"></i><b>Filtre ↔ Crush ↕</b></div>'); M.id = "ma"; J.append(M);
-  const go = () => dev?.master([...mk], xy), x = M.firstChild, back = () => { xy = null; x.style.setProperty("--x", .5); x.style.setProperty("--y", 0); go(); };
-  drag(x, () => xy || [0, 0], (s, dx, dy) => { xy = [Math.round(cl(s[0] + dx * 230, -100, 100)), Math.round(cl(s[1] + dy * 130, 0, 100))]; x.style.setProperty("--x", .5 + xy[0] / 200); x.style.setProperty("--y", xy[1] / 100); go(); }, { up: () => { if (!keep) back(); } });
-  offs.push(() => { if (xy) back(); });
-  for (const [n, ks, names] of MASTER) { const b = el("button", "", n); let k = null; offs.push(hold(b, (v) => { const q = Math.min(ks.length - 1, Math.floor(v * ks.length)); if (ks[q] !== k) { mk.delete(k); mk.add(k = ks[q]); if (names) b.textContent = names[q]; go(); } }, () => { mk.delete(k); k = null; b.textContent = n; go(); })); M.append(b); }
-  const D = el("button", "w"); D.id = "drop"; M.append(D);
+  // FX live : tout ce que donne le bouton FX du FM-1, tenu avec une touche ou un potard
+  const M = el("div", "", '<div class="t xy"><i class="v"></i><i class="h"></i><i class="p"></i><b>Filtre ↔</b><output></output><b class="y">Crush ↕</b><output class="y"></output></div>'); M.id = "ma"; J.append(M);
+  let xy = null, thr = 0; const mk = new Set(), x = M.firstChild, xo = x.querySelectorAll("output");
+  const go = () => dev?.master({ keys: [...mk], xy, thr, dep: live.dep, shi: live.shi });
+  const px = () => { const [a, b] = xy || [0, 0]; x.style.setProperty("--x", .5 + a / 200); x.style.setProperty("--y", b / 100); x.classList.toggle("on", !!xy); xo[0].textContent = a ? (a < 0 ? "Bas " : "Haut ") + Math.abs(a) : "Off"; xo[1].textContent = b || "Off"; }; px();
+  drag(x, () => xy || [0, 0], (s, dx, dy) => { xy = [Math.round(cl(s[0] + dx * 230, -100, 100)), Math.round(cl(s[1] + dy * 130, 0, 100))]; if (Math.abs(xy[0]) < 4) xy[0] = 0; px(); go(); }, { up: () => { if (!keep) { xy = null; px(); go(); } } });
+  const R = el("div", "two"); M.append(R);
+  const T = el("div", "t fx", "<b>Envoi écho</b>"); offs.push(hold(T, (v) => { thr = Math.round(v * 100); go(); }, () => { thr = 0; go(); })); R.append(T);
+  const I = el("div", "t fx amt", "<b></b><output></output>"), harm = () => { const l = [...mk].filter((k) => k !== 7 && k !== 9 && k !== 18 && k !== 19).pop(); return l === 14 || l === 16; };
+  const pi = () => { const k = harm() ? "shi" : "dep"; I.firstChild.textContent = k === "shi" ? "Shimmer" : "Intensité"; I.lastChild.textContent = live[k]; I.style.setProperty("--v", live[k] / 100); }; pi();
+  drag(I, () => live[harm() ? "shi" : "dep"], (s, dx) => { live[harm() ? "shi" : "dep"] = Math.round(cl(s + dx * 110, 0, 100)); pi(); go(); }); R.append(I);
+  // un doigt posé joue l'effet ; en glissant, il passe d'un bouton à l'autre
+  const K = el("div", "keys"), at = new Map(), lat = new Set(); M.append(K);
+  const set = (b, o) => { const k = +b.dataset.k; b.classList.toggle("on", o); mk.delete(k); if (o) mk.add(k); pi(); go(); };
+  for (const [n, k] of MASTER) { const b = el("button", "", n); b.dataset.k = k; b.onkeydown = (e) => { if (e.key === " " && !e.repeat) set(b, true); }; b.onkeyup = b.onblur = (e) => { if (e.type === "blur" ? mk.has(k) && !lat.has(b) && ![...at.values()].includes(b) : e.key === " ") set(b, false); }; K.append(b); }
+  K.onpointerdown = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; if (lat.delete(b)) return set(b, false); if (b.classList.contains("on")) return; K.setPointerCapture(e.pointerId); at.set(e.pointerId, b); set(b, true); };
+  K.onpointermove = (e) => { const o = at.get(e.pointerId); if (!o) return; const b = document.elementFromPoint(e.clientX, e.clientY)?.closest("#ma [data-k]"); if (!b || b === o || b.classList.contains("on")) return; at.set(e.pointerId, b); o.classList.remove("on"); mk.delete(+o.dataset.k); set(b, true); };
+  K.onpointerup = K.onpointercancel = K.onlostpointercapture = (e) => { const b = at.get(e.pointerId); if (!b) return; at.delete(e.pointerId); if (keep && e.type === "pointerup") lat.add(b); else set(b, false); };
+  offs.push(() => { at.clear(); lat.clear(); K.querySelectorAll(".on").forEach((b) => b.classList.remove("on")); mk.clear(); xy = null; px(); pi(); go(); });
+  const D = el("button", ""); D.id = "drop"; K.append(D);
   D.onclick = async () => { dev.soloEnd(); const l = dropped || dev.mute.map((m, i) => m !== !!dev.staged[i] ? -1 : i).filter((i) => i >= 0); if (dropped) dropped = null; else if (l.length) dropped = l; for (const i of l) await dev.toggle(i).catch(() => {}); mixPaint(); };
-  if (!dev.panel) M.querySelectorAll(".xy,button:not(.w)").forEach((e) => { e.style.opacity = .3; e.style.pointerEvents = "none"; });
+  if (!dev.panel) M.querySelectorAll(".t,[data-k]").forEach((e) => { e.style.opacity = .3; e.style.pointerEvents = "none"; });
   mixPaint = () => { tiles.forEach((b, i) => { const l = dev.t[i].p[0], o = b.children[1], [v, u] = show(dev.dsc(P.LEVEL), l); b.style.setProperty("--v", l / 127); b.classList.toggle("off", dev.mute[i]); b.classList.toggle("wait", !!dev.staged[i]); o.textContent = v; if (u) o.append(el("small", "", u)); b.children[2].textContent = dev.staged[i] ? (dev.mute[i] ? "Relance…" : "Coupe…") : dev.mute[i] ? "Muet" : ""; b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "active"}`); }); D.textContent = dropped ? "Tout relancer" : "Tout couper"; $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; };
   offAll = () => offs.forEach((f) => f()); mixPaint();
 }

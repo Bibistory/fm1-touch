@@ -3,12 +3,13 @@
 import { C, Link, ports, rd, str, u32, v14 } from "./midi.js";
 import { E, EN, FAM, FX, G, P, PANEL_BTN, B, detents, engOf, vis } from "./skiff.js";
 const JOURNAL = "fm1-effets-tenus", SOLO = "fm1-solo";
+const BUF = new Set([0, 2, 4, 6, 11, 12, 14, 16, 21, 23]);      // les effets à mémoire : le dernier appuyé joue
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const store = (o) => { try { o ? localStorage.setItem(JOURNAL, JSON.stringify(o)) : localStorage.removeItem(JOURNAL); } catch { /* mode privé */ } };
 
 export class Device extends EventTarget {
   t = []; g = []; sel = 0; desc = new Map(); edesc = new Map(); playing = false; mute = Array(6).fill(false); staged = Array(6).fill(0); launch = 1;
-  steps = Array.from({ length: 6 }, () => []); head = Array(6).fill(-1); tick = null; ver = new Map(); held = new Map(); loc = null; follow = false; castFails = 0; ready = false; gone = false;
+  steps = Array.from({ length: 6 }, () => []); head = Array(6).fill(-1); tick = null; ver = new Map(); held = new Map(); back = new Set(); loc = null; follow = false; castFails = 0; ready = false; gone = false;
   emit(n, detail) { this.dispatchEvent(new CustomEvent(n, { detail })); }
 
   static async open(access, progress) {
@@ -66,7 +67,7 @@ export class Device extends EventTarget {
     // un autre son chargé pendant un effet : ses réglages à lui, on ne lui rend pas ceux de l'ancien
     if (old && (old.eng !== t.eng || old.preset !== t.preset)) for (const [k, h] of this.held) if (h.t === i) this.held.delete(k);
     for (let k = 0; k < this.pc; k++) t.p.push(rd(a, 3 + 2 * k));
-    for (const h of this.held.values()) if (h.t === i) for (const [id, b] of h.base) t.p[id] = b;   // un effet tenu : garder l'origine
+    for (const h of [...this.back, ...this.held.values()]) if (h.t === i) for (const [id, b] of h.base) t.p[id] = b;   // un effet tenu, ou lâché mais pas encore rendu : garder l'origine
     this.mute[i] = !!t.p[P.MUTE];
   }
   async dumpSel() {
@@ -140,7 +141,7 @@ export class Device extends EventTarget {
   }
   // tête de lecture, d'après l'horloge MIDI du FM-1 (24 par temps ; FA : départ, son premier top est le pas 1)
   clock(b) {
-    if (b === 0xFA) { this.tick = -1; this.back = Array(6).fill(false); return; }
+    if (b === 0xFA) { this.tick = -1; this.rev = Array(6).fill(false); return; }
     if (b === 0xFC) return this.stopHead();
     if (b !== 0xF8 || this.tick === null) return;
     const n = ++this.tick; let ch = false;
@@ -148,7 +149,7 @@ export class Device extends EventTarget {
       const p = this.t[t].p, len = Math.max(1, p[P.SLEN]), d = p[P.DIR], h = this.head[t]; if (n % [24, 12, 6, 3, 8, 4, 48, 96, 192, 384][p[P.SDIV]]) continue;
       if (d === 3) this.head[t] = -1; else if (!n || h < 0) this.head[t] = d === 1 ? len - 1 : 0;
       else if (d === 1) this.head[t] = h ? h - 1 : len - 1;
-      else if (d === 2 && len > 1) { if (h >= len - 1) this.back[t] = true; else if (!h) this.back[t] = false; this.head[t] = h + (this.back[t] ? -1 : 1); }
+      else if (d === 2 && len > 1) { if (h >= len - 1) this.rev[t] = true; else if (!h) this.rev[t] = false; this.head[t] = h + (this.rev[t] ? -1 : 1); }
       else this.head[t] = (h + 1) % len;
       ch = true;
     }
@@ -192,10 +193,10 @@ export class Device extends EventTarget {
     this.journal(); for (const [id, v] of send) this.send(t, id, v);      // (le journal avant l'envoi)
   }
   fxOff(t, name) {
-    const h = this.held.get(t + name); if (!h) return; this.held.delete(t + name);
+    const h = this.held.get(t + name); if (!h) return; this.held.delete(t + name); this.back.add(h);
     // l'interrupteur (type d'insert, slicer) d'abord : pas de saut de timbre pendant le retour
     const l = [...h.base].sort((a, b) => (b[0] === P.ITYPE || b[0] === P.SLCR) - (a[0] === P.ITYPE || a[0] === P.SLCR));
-    Promise.all(l.map(([id, b]) => this.send(t, id, b))).then(() => this.journal());
+    Promise.all(l.map(([id, b]) => this.send(t, id, b))).then(() => { this.back.delete(h); this.journal(); });
   }
   journal() { const o = []; for (const h of this.held.values()) for (const [id, b] of h.base) o.push([h.t, id, b, ...h.rng.get(id)]); store(o.length ? o : null); }
   async recover() {
@@ -211,24 +212,32 @@ export class Device extends EventTarget {
   contacts(btn, keys) { return this.link.ask(C.PANEL, [0, btn & 127, btn >> 7, keys & 127, keys >> 7 & 127, keys >> 14 & 127, keys >> 21 & 127]); }
   enc(role, s) { return this.link.ask(C.PANEL, [1, role, s & 127], { retries: 0 }); }
   async tap(b) { await this.contacts(1 << b, 0); await wait(30); await this.contacts(0, 0); await wait(45); }
-  // effets sur tout le mix : FX tenu + touches (keys) + KNOB 1 et 2 (xy : filtre -100..100, crush 0..100)
-  master(keys, xy) { if (!this.panel) return; this.mw = { m: keys.reduce((a, k) => a | 1 << k, 0), xy }; if (!this.mrun) this.mrun = this.masterPump().catch(() => {}).finally(() => { this.mrun = null; }); }
+  // effets sur tout le mix : FX tenu + touches (dans l'ordre d'appui) + les potards. xy : filtre -100..100, crush 0..100 ;
+  // thr : envoi écho 0..100 ; dep : intensité 0..100, ou shi : shimmer quand une octave joue (le potard 4 change de rôle)
+  master(w) { if (!this.panel) return; this.mw = w; if (!this.mrun) this.mrun = this.masterPump().catch(() => {}).finally(() => { this.mrun = null; }); }
+  masterWant() {
+    const { keys, xy, thr, dep, shi } = this.mw, last = keys.filter((k) => BUF.has(k)).pop(), harm = last === 14 || last === 16;
+    return { m: keys.reduce((a, k) => a | 1 << k, 0), on: !!(keys.length || xy || thr), harm, to: [xy?.[0] || 0, xy?.[1] || 0, thr || 0, last === undefined ? 0 : harm ? shi : 100 - dep] };
+  }
   async masterPump() {
-    const s = this.ms ??= { down: false, m: 0, k: [0, 0] };
+    const s = this.ms ??= { down: false, m: 0, k: [0, 0, 0, 0] };
     for (;;) {
-      const { m, xy } = this.mw, on = !!(m || xy), to = xy || [0, 0], home = s.k.every((v) => !v);
+      const { m, on, harm, to } = this.masterWant();
       if (on && !s.down) { while (this.nav) await wait(20); await this.contacts(1, 0); s.down = true; await wait(25); }
-      if (m !== s.m) { await this.contacts(1, m); s.m = m; if (!on) await wait(25); continue; }
-      if (on || !home) {   // (au lâcher : ramenés à 0 d'ici, l'app sait alors toujours où ils sont)
-        const i = [0, 1].find((i) => s.k[i] !== to[i]); if (i !== undefined) { await this.turn(i, s.k, to[i], i ? 0 : -100); continue; } }
+      if (m !== s.m) { await this.contacts(1, m); s.m = m; await wait(on ? 6 : 25); continue; }
+      if (s.down) {        // (au lâcher : ramenés à 0 d'ici, l'app sait alors toujours où ils sont)
+        const i = [0, 1, 2, 3].find((i) => s.k[i] !== to[i]);
+        if (i === 3 && !to[3]) { for (let n = 0; n < 2; n++) { await this.enc(EN.K1 + 3, harm ? -60 : 60); await wait(4); } s.k[3] = 0; continue; }   // (en butée : 0 à coup sûr)
+        if (i !== undefined) { await this.turn(i, s.k, to[i], i ? 0 : -100, i === 3 && !harm ? -1 : 1); continue; }
+      }
       if (!on && s.down) { await this.contacts(0, 0); s.down = false; await wait(30); }
-      if (this.mw.m === s.m && !!(this.mw.m || this.mw.xy) === s.down && (!s.down || (this.mw.xy || [0, 0]).every((v, i) => v === s.k[i]))) return;
+      const w = this.masterWant(); if (w.m === s.m && w.on === s.down && (!s.down || w.to.every((v, i) => v === s.k[i]))) return;
     }
   }
   // l'accélération des potards fausserait un grand tour : un cran à rebours d'abord, le suivant compte alors tel quel
-  async turn(i, k, to, min) {
+  async turn(i, k, to, min, sg = 1) {
     const d = to > k[i] ? 1 : -1, back = Math.max(min, Math.min(100, k[i] - d));
-    await this.enc(EN.K1 + i, -d); await wait(2); k[i] = back; const n = Math.max(-60, Math.min(60, to - back)); await this.enc(EN.K1 + i, n); await wait(2); k[i] = back + n;
+    await this.enc(EN.K1 + i, -d * sg); await wait(2); k[i] = back; const n = Math.max(-60, Math.min(60, to - back)); await this.enc(EN.K1 + i, n * sg); await wait(2); k[i] = back + n;
   }
   // ouvre la page sur le petit écran : bouton de la famille, SELECT à fond à gauche, puis n crans
   go(fam, page) {

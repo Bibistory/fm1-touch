@@ -36,9 +36,6 @@ nav [aria-pressed=true]{background:var(--c);color:#0b0d0c}
 .mix.wait{animation:w .3s steps(2) infinite}@keyframes w{50%{box-shadow:inset 0 0 0 4px var(--ink)}}
 .fx::before{content:"";position:absolute;inset:0;background:var(--c);transform-origin:left;transform:scaleX(var(--v));transition:transform .18s}
 .fx.on::before{transition:none}.fx b{top:50%;translate:0 -50%;font-size:19px;mix-blend-mode:normal}.fx.on b{color:#0b0d0c}.fx.on{background:color-mix(in srgb,var(--c) 45%,#000)}
-#ma{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1.45fr) repeat(2,minmax(0,.75fr)) minmax(0,1fr);gap:5px;--c:#f6f4ec}
-#ma .xy{grid-column:span 2}#ma button{min-height:0;padding:0 4px;touch-action:none}#ma .on{background:var(--ink);color:var(--bg)}#ma .w{grid-column:span 2}
-#ma .xy b{font-size:15px}
 @media(max-width:640px){h1{display:none}#jeu{grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:minmax(0,1.5fr) minmax(0,1fr)}#ma{grid-column:1/-1}.t output{font-size:26px}.mix output{font-size:22px}.fx b,.mix b,.mix small{left:5px;font-size:14px}header{flex-wrap:wrap}#son{grid-template-columns:84px minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
@@ -72,3 +69,10 @@ nav [aria-pressed=true]{background:var(--c);color:#0b0d0c}
 .strip .pan::before{transform:none;width:5px;left:calc(var(--v)*(100% - 5px));opacity:1}.strip .pan::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:#555}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:4px}.two button{padding:0;min-height:0;font-size:17px}.two [aria-pressed=true]{background:var(--c);color:#0b0d0c}.two .wait{animation:w .3s steps(2) infinite}.strip.off .t{opacity:.35}
 #app:has(.zoom) #lq{display:none}#app:has(#seq:not([hidden])) #st{visibility:hidden;width:0;overflow:hidden}
+#jeu{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px}#jeu .cols{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;min-height:0}
+#jeu .mix b{left:8px;font-size:18px;line-height:.95}#jeu .mix b i{display:block;font-style:normal;font-size:14px;opacity:.85}#jeu .mix output{left:8px;top:44px;font-size:22px}#jeu .mix>small{left:8px;bottom:7px}#jeu .col .fx b{left:8px;font-size:17px}
+#ma{display:grid;grid-template-rows:minmax(0,1fr) 40px 136px;gap:5px;min-height:0;--c:#f6f4ec}
+#ma .xy{grid-column:auto}#ma .xy output{font-size:26px}#ma .xy.on{box-shadow:inset 0 0 0 3px var(--ink)}
+#ma .fx b{font-size:16px;left:10px}#ma .fx{--v:0}#ma .fx.on b{color:var(--ink);mix-blend-mode:difference}#ma .amt::before{opacity:.35;transition:none}#ma .amt output{left:auto;right:10px;top:50%;translate:0 -50%;font-size:19px}
+.keys{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:4px;touch-action:none}.keys button{min-height:0;padding:0 2px;font-size:15px;line-height:1;touch-action:none}.keys .on{background:var(--ink);color:var(--bg)}#drop{background:#ff5a36;color:#0b0d0c}
+@media(max-width:640px){#jeu{grid-template-columns:none;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}}
