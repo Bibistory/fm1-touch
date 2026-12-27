@@ -166,16 +166,16 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
 
   // --- SONG : six pistes, seize cases. Jouer : toucher une case la lance. Modifier : toucher la choisit
   function song() {
-    head.append(el("span", "hint", "Une ligne par piste : ses motifs, dans l'ordre")); foot.hidden = false; const cells = [], ent = () => dev.lists?.tr[mem.cell[0]].ent[mem.cell[1]], rc = (p) => p.then((r) => { if (r) say(r === 1 && !mem.edit ? "Case vide." : RC[r] || "Le FM-1 a refusé."); dev.readPool().then(soon, () => {}); }, () => {});
+    head.append(el("span", "hint", "Un motif par case, scènes à droite")); foot.hidden = false; const cells = [], ent = () => dev.lists?.tr[mem.cell[0]].ent[mem.cell[1]], rc = (p) => p.then((r) => { if (r) say(r === 1 && !mem.edit ? "Case vide." : RC[r] || "Le FM-1 a refusé."); dev.readPool().then(soon, () => {}); }, () => {});
     const at = () => mem.cell, no = (n) => String(n).padStart(2, "0"); let fp = [], g0 = "";
     for (let k = 0; k < 6; k++) for (let e = 0; e < 16; e++) { const c = el("button", "sc" + (e >> 2 & 1 ? " alt" : "")); c.style.setProperty("--c", col[k]); c.onclick = () => { if (mem.edit) { mem.cell = [k, e]; paint(); } else if (dev.lists?.tr[k].ent[e].p) rc(dev.list(3, k, e)); else say("Case vide. Touche « Modifier » pour la remplir."); }; area.append(c); cells.push([c, k, e]); }
     const m = btn(head, "Modifier", () => { mem.edit = !mem.edit; feet(); paint(); }), s = btn(head, "", () => rc(dev.list(6, (dev.lists.song + 1) % 3)));
     const feet = () => {
-      foot.innerHTML = ""; fp = [];
+      foot.innerHTML = ""; fp = []; foot.classList.toggle("ed", !!mem.edit);
       if (!mem.edit) {
-        const st = btn(foot, "Mémoriser", () => { mem.store = !mem.store; paint(); }, "wide"); fp.push(() => press(st, mem.store));
+        const st = btn(foot, "Mémo", () => { mem.store = !mem.store; paint(); }); st.setAttribute("aria-label", "Mémoriser"); st.style.order = 1; fp.push(() => press(st, mem.store));
         for (let i = 0; i < 16; i++) { const b = btn(foot, String(i + 1), () => { const has = dev.scenes >> i & 1; if (mem.store) { if (has && b.dataset.q !== "1") { b.dataset.q = "1"; b.classList.add("ask"); say(`La scène ${i + 1} existe déjà. Touche encore pour la remplacer.`); setTimeout(() => { b.dataset.q = ""; b.classList.remove("ask"); }, 2500); return; } b.dataset.q = ""; b.classList.remove("ask"); mem.store = false; dev.sceneOp(1, i).then(paint, () => {}); } else if (!has) say("Scène vide. « Mémoriser » y garde les cases et les coupures du moment."); else dev.sceneOp(2, i).then((r) => { if (r) say(RC[r] || ""); dev.list().catch(() => {}); }, () => {}); }, "scene"); b.setAttribute("aria-label", `Scène ${i + 1}`); fp.push(() => { b.classList.toggle("has", !!(dev.scenes >> i & 1)); press(b, dev.scene === i); }); }
-        const x = btn(foot, "Annuler", () => dev.sceneOp(4).then(() => dev.list()).catch(() => {}), "wide"); fp.push(() => { x.disabled = !(dev.staged.some(Boolean) || dev.lists?.tr.some((r) => r.next < 16)); });
+        const x = btn(foot, "Annuler", () => dev.sceneOp(4).then(() => dev.list()).catch(() => {})); x.style.order = 2; fp.push(() => { x.disabled = !(dev.staged.some(Boolean) || dev.lists?.tr.some((r) => r.next < 16)); });
       } else {
         const step = (d) => () => { const p = ent()?.p || 0, u = [...dev.pool.map((l, i) => l ? i + 1 : 0).filter(Boolean)]; if (!u.length) return say("Aucun motif gardé. Touche « Nouveau »."); const n = d > 0 ? u.find((x) => x > p) ?? u[0] : [...u].reverse().find((x) => x < p) ?? u[u.length - 1]; rc(dev.list(1, ...at(), n)); };
         const l = el("b", "what"); foot.append(l); fp.push(() => { const e = ent(); l.textContent = `T${at()[0] + 1} · ${at()[1] + 1} : ${!e?.p ? "vide" : e.p === 65 ? "silence" : "motif " + no(e.p)}`; });

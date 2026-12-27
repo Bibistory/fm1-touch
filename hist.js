@@ -61,7 +61,9 @@ export class Hist {
       const A = dir < 0 ? this.past : this.next, B = dir < 0 ? this.next : this.past; let e; do e = A.pop(); while (e && [...e.ops.values()].every(same));
       if (!e) return dir < 0 ? "Rien à annuler." : "Rien à rétablir.";
       const w = this.label(e); let done = 0;
-      if (e.snd) {
+      if (e.trk) {
+        const [w0, w1] = dir < 0 ? [e.trk.to, e.trk.from] : [e.trk.from, e.trk.to]; if (d.t[e.t].eng === w0.eng && d.t[e.t].preset === w0.preset) { done = 1; await d.putTrack(e.t, w1, w0); }
+      } else if (e.snd) {
         const now = d.t[e.t], w0 = dir < 0 ? e.snd.to : e.snd.from, w1 = dir < 0 ? e.snd.from : e.snd.to;
         if (now.eng === w0.eng && now.preset === w0.preset) {
           done = 1; if (dir < 0 && d.undoT === e.t && d.sel === e.t) { await d.undo(); d.user[e.t] = w1.slot; d.lt = performance.now(); await d.refresh(); d.readMotion(e.t).catch(() => {}); }

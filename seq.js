@@ -27,9 +27,8 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   // au contact du doigt, sans attendre qu'il se lève ; le clic ne sert qu'au clavier
   const press = (b, f) => { b.onpointerdown = f; b.onclick = (ev) => { if (!ev.detail) f(); }; };
   const labs = dev.t.map((t, i) => {
-    const r = el("div", "lab"); r.style.setProperty("--c", col[i]); const b = el("button", "", `${icon(t.eng)}<b>${i + 1}</b>`), m = el("button", "mu"); b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.engines[t.eng]}`);
-    press(b, () => { if (tab === 4) return; const o = six && tab < 2; if (o) six = false; if (dev.sel !== i) dev.select(i).catch(() => {}); else if (o) draw(); });
-    press(m, () => wipe && tab < 2 ? erase([i]) : dev.toggle(i).catch(() => {})); r.append(b, m); side.append(r); return [r, b, m];
+    const r = el("div", "lab"); r.style.setProperty("--c", col[i]); const m = el("button", "mu");
+    press(m, () => wipe && tab < 2 ? erase([i]) : dev.toggle(i).catch(() => {})); r.append(m); side.append(r); return [r, m];
   });
   // les lignes d'une piste mélodique : sa gamme, plus les notes déjà posées hors gamme
   function noteRows(t) {
@@ -169,7 +168,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   };
   let old = [];
   const heads = () => { old.forEach((e) => e.classList.remove("h")); old = []; rows.forEach((r, y) => { const x = dev.head[r.t] - mem.pg * 16; if (x >= 0 && x < 16) { cells[y][x].classList.add("h"); old.push(cells[y][x]); } }); marks(); };
-  const mix = () => { if (key() !== geo) { if (tab < 2) return draw(); geo = key(); } pat?.mix(); latch(); labs.forEach(([r, b, m], i) => { b.setAttribute("aria-pressed", tab < 4 && zoom === i); r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); const er = wipe && tab < 2; m.classList.toggle("er", er); if (er) { m.textContent = "Effacer"; m.setAttribute("aria-label", `Effacer la piste ${i + 1}`); return; } m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
+  const mix = () => { if (key() !== geo) { if (tab < 2) return draw(); geo = key(); } pat?.mix(); latch(); labs.forEach(([r, m], i) => { r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); const er = wipe && tab < 2; m.classList.toggle("er", er); if (er) { m.textContent = "Effacer"; m.setAttribute("aria-label", `Effacer la piste ${i + 1}`); return; } m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
   // l'arpège tenu par HOLD joue sans rien écrire dans le motif : le dire là où l'on cherche ses notes, et pouvoir l'arrêter
   const held = (t) => dev.t[t].p[P.AMODE] > 0 && dev.t[t].p[P.AHOLD] > 0; let tags = "";
   function latch() {
@@ -181,5 +180,5 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   }
   const st = ({ detail: { t, i } }) => { if (tab > 1) return; if (roll()) { if (t === zoom) rf ||= requestAnimationFrame(() => { rf = 0; if (roll()) { all(); latch(); } }); return; } if (i >> 4 !== mem.pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
   dev.addEventListener("step", st); dev.addEventListener("head", heads); const gl = () => { pat?.mix(); marks(); }; dev.addEventListener("glane", gl); draw();
-  return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); cancelAnimationFrame(rf); }, mix, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; if (o < 2 && i < 2 && i >= 0 && !six) { if (i !== o) front(i, true); return; } setTab(i); if (o !== tab) draw(); } };
+  return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); cancelAnimationFrame(rf); }, mix, track(i) { if (six && tab < 2) { six = false; if (dev.sel === i) draw(); } }, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; if (o < 2 && i < 2 && i >= 0 && !six) { if (i !== o) front(i, true); return; } setTab(i); if (o !== tab) draw(); } };
 }

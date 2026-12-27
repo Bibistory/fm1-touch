@@ -3,8 +3,8 @@
 Écran tactile pour le synthé M-VAVE FM-1 sous firmware Skiff 2.7 ou plus. Téléphone en paysage, Chrome sur Android, USB-C.
 
 - **Barre du haut** : Séq, Arp et Mix ; annuler, rétablir, lecture, REC, métronome ; le moteur et le preset de la piste (toucher ouvre la liste) ; puis Punch FX à part.
-- **Colonne Home, FX, Scale, Env, LFO, Engine** : visible sur tous les écrans, dans l'ordre des boutons du FM-1.
-- **Home** : le récap des six pistes avec volume, muet, solo et Reset (recharge le preset de la piste choisie), puis les quatre réglages alignés sur les potards 1 à 4.
+- **Colonnes de gauche, les six pistes puis Home, FX, Scale, Env, LFO, Engine** : au même endroit sur tous les écrans, face aux lignes des pistes, dans l'ordre des boutons du FM-1.
+- **Home** : le récap des six pistes avec volume, muet, solo et Reset (ce qui a changé sur la piste, à enlever un par un, ou d'un coup : le son, tous les réglages, ou tout avec les notes ; une seule annulation ramène tout). Les quatre réglages des potards 1 à 4 sont au-dessus.
 - **Une couleur par potard**, la même sur toutes les pages : 1 violet, 2 rose, 3 jaune, 4 orange (`--k1` à `--k4` dans `style.css`). Les pistes ont des couleurs froides, le bouton d'effacement et REC restent rouges.
 - **Suivi des pages** : l'app compte les crans de SELECT, puis vérifie chaque seconde la page exacte avec l'empreinte que Skiff 2.8 envoie avec son miroir d'écran (`check` dans `device.js`).
 - **Engine** : les pages du bouton EDIT, dont Voix, et les voies des batteries. Sur FM6, OPERATOR et ALL OPS sont là en entier : schéma de l'algorithme, six opérateurs à toucher (PRESETS sur le FM-1), courbes calculées comme le moteur les joue, et une ligne encadrée par fenêtre de SELECT. SOUND, SLICES et SAMPLES sont suivies, mais leurs valeurs se lisent sur le FM-1.

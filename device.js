@@ -136,6 +136,31 @@ export class Device extends EventTarget {
     this.lt = performance.now(); await this.refresh(); this.undoT = null;
   }
 
+  // --- la piste entière : son, réglages, pas, automation. Muet et volume restent ceux du mixeur
+  async whole(t) { for (let i = 0; i < 64; i++) await this.readStep(t, i); await this.readMotion(t); await this.dumpTrack(t); /* les valeurs du son, pas celles que l'automation joue en ce moment */ await this.fmRead(t, 1).catch(() => {}); return { ...this.shot(t), s: this.steps[t].slice(0, 64).map((s) => ({ ...s, notes: [...s.notes], more: [...s.more] })) }; }
+  // garde les notes, ou les efface aussi. Une seule entrée dans l'historique ; rend le message à afficher
+  async resetTrack(t, wipe) {
+    const h = this.hist, mine = (i) => kept(i) && i !== P.LEVEL && i !== P.MUTE; if (h.busy || this.sel !== t) return "Le FM-1 est occupé, recommence."; h.busy = true; let a, b, ok, bad;
+    try {
+      a = await this.whole(t); ok = await this.put1({ eng: a.eng, preset: a.preset, slot: a.slot }); this.lt = performance.now(); await this.dumpTrack(t); this.user[t] = a.slot;
+      const want = new Map(); for (let i = 0; i < this.pc; i++) if (mine(i)) { const d = this.desc.get(i) || await this.readDesc(i); want.set(i, d.def); } if (!wipe) want.set(P.SLEN, Math.max(want.get(P.SLEN), a.p[P.SLEN]));      // (un motif plus long que 16 pas garde sa longueur : ses notes aussi)
+      await Promise.all([...want].map(([i, v]) => this.t[t].p[i] === v ? null : this.send(t, i, v)));
+      const Z = [100, 1, 0, 0, 32], st = a.s.map((s) => wipe ? { notes: [], time: 2, flags: 0, vel: 100, hit: 0, acc: 0, more: s.more.map((v, k) => Z[k] ?? 0) } : { ...s, more: s.more.map((v, k) => Z[k] ?? v) });
+      await Promise.all(st.map((s, i) => JSON.stringify({ ...s, k: 0 }) === JSON.stringify({ ...a.s[i], k: 0 }) ? null : this.putStep(t, i, s)));
+      if (this.motion[t].ev.length || this.motion[t].on) await this.motionOp(t, [2]); await this.refresh(); b = await this.whole(t);
+      bad = [...want].some(([i, v]) => b.p[i] !== v) || b.m.ev.length > 0 || (wipe ? b.s.some((s) => s.time !== 2 && (s.notes.length || s.hit)) : b.s.some((s, i) => s.more.some((v, k) => k < 5 && v !== Z[k]) && s.time !== 2));
+    } finally { h.busy = false; if (a) { h.push({ k: "piste", name: "la remise à zéro", t, at: 0, ops: new Map([[0, { t, from: 0, to: 1 }]]), trk: { from: a, to: b || a } }); this.undoT = null; } this.emit("page"); this.emit("mix"); }
+    return bad ? "Le FM-1 a refusé une partie : arrête le morceau, puis recommence." : (ok ? "" : "Le son n'a pas pu être rechargé, le reste est fait. ") + (wipe ? `Piste ${t + 1} remise à neuf. Annuler ramène tout.` : `Réglages de la piste ${t + 1} remis d'origine, notes gardées. Annuler ramène tout.`);
+  }
+  // l'historique remet une piste entière. Un pas retouché depuis (it : l'état attendu) est laissé tel quel
+  async putTrack(t, s, it) {
+    await this.restore(t, { ...s, m: null }); await Promise.all(s.p.map((v, i) => !kept(i) || i === P.LEVEL || i === P.MUTE || v === this.t[t].p[i] ? null : this.send(t, i, v)));
+    const k = (x) => JSON.stringify([x.time, [...x.notes].sort(), x.hit]); for (let i = 0; i < 64; i++) await this.readStep(t, i);
+    await Promise.all(s.s.map((x, i) => k(this.steps[t][i]) === k(it.s[i]) ? this.putStep(t, i, { ...x, notes: [...x.notes], more: [...x.more] }) : null));
+    await this.readMotion(t); if (this.motion[t].ev.length) await this.motionOp(t, [2]); for (const e of s.m?.ev || []) await this.motionSet(t, e.s, e.id, e.v, e.k); if (s.m?.ev.length) await this.motionOp(t, [1, +s.m.on]);
+    this.lt = performance.now(); await this.refresh(); this.undoT = null; this.emit("page");
+  }
+
   // --- écriture
   send(t, id, v) { return this.link.ask(C.TPARAM, [t | (id & 128 ? 64 : 0), id & 127, ...v14(v)], { key: `p${t}:${id}` }).catch(() => {}); }
   set(x, v) {
@@ -240,7 +265,7 @@ export class Device extends EventTarget {
     const id = t * 64 + i, v = (this.ver.get(id) || 0) + 1, n = s.notes.slice(0, 4); this.ver.set(id, v); s = { ...s, notes: n, k: null }; this.steps[t][i] = s; this.emit("step", { t, i });
     const args = [t, i, n.length, ...[0, 1, 2, 3].map((k) => n[k] || 0), s.time, s.flags, s.vel || 100, s.hit & 127, s.acc & 127, s.hit >> 7 | s.acc >> 7 << 1, ...s.more];
     // (la réponse est l'état réel : une lecture de morceau enchaîné refuse les écritures)
-    this.link.ask(C.TSTEP, args, { key: "s" + id }).then((a) => { if (this.ver.get(id) === v) this.stepGot(t, i, a); }, () => { if (!this.gone) this.readStep(t, i).catch(() => {}); });
+    return this.link.ask(C.TSTEP, args, { key: "s" + id }).then((a) => { if (this.ver.get(id) === v) this.stepGot(t, i, a); }, () => { if (!this.gone) this.readStep(t, i).catch(() => {}); });
   }
   // tant que l'écran Séq est ouvert : relire en tournant, le FM-1 ne signale que les pas de la piste choisie
   // range : les pas affichés, ou null pour tout le motif de chaque piste

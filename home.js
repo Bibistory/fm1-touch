@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Main, comme le HOME du FM-1 : les six pistes d'un coup d'oeil (dessin seul, rien ne s'y édite), avec volume, muet et solo
 // au bout de chaque ligne ; dessous, les quatre réglages de la piste choisie, face aux potards 1 à 4.
+import { buildReset } from "./reset.js";
 import { P, isKit, show } from "./skiff.js";
 
 // les pas d'une piste : hauteur des notes, ou voies d'une batterie, sur toute la longueur du motif
@@ -22,8 +23,7 @@ export function buildHome(p, { dev, el, COL, drag, keys, level, pick, paint, con
     const r = el("div", "or", '<button class="rl"><svg preserveAspectRatio="none" aria-hidden="true"></svg><i></i><span></span></button><div class="t ol"><output></output></div><button>Muet</button><button>Solo</button><button class="rs">Reset</button>'), [b, v, m, s, z] = r.children;
     r.style.setProperty("--c", COL[i]); b.setAttribute("aria-label", `Choisir la piste ${i + 1}`); v.setAttribute("aria-label", `Volume de la piste ${i + 1}`); m.setAttribute("aria-label", `Muet, piste ${i + 1}`); s.setAttribute("aria-label", `Solo, piste ${i + 1}`);
     b.onclick = () => { if (dev.sel !== i) dev.select(i).catch(() => {}); }; m.onclick = () => dev.toggle(i).catch(() => {}); s.onclick = () => dev.solo(i).catch(() => {});
-    // Reset : recharge le preset de la piste choisie, tel qu'enregistré. Sur une autre ligne, le premier appui la choisit seulement
-    z.setAttribute("aria-label", `Remettre le preset d'origine, piste ${i + 1}`); z.onclick = () => { if (dev.sel !== i) return dev.select(i).catch(() => {}); if (!dev.lrun) dev.pickSound(dev.sound()).then((m) => say(m || "Preset remis comme à l'origine. Annuler ramène tes réglages."), () => {}); };
+    z.setAttribute("aria-label", `Réinitialiser la piste ${i + 1}`); z.onclick = () => reset(i);
     drag(v, () => dev.t[i].p[0], (a, dx) => { dev.level(i, a + dx * 127); mix(); }); keys(v, (x, y) => { dev.level(i, dev.t[i].p[0] + x + y); mix(); }); H.append(r); return { r, b, v, m, s, sig: "" };
   });
   const len = (i) => Math.max(1, dev.t[i].p[P.SLEN]);
@@ -44,6 +44,6 @@ export function buildHome(p, { dev, el, COL, drag, keys, level, pick, paint, con
     const d = dev.dsc(x); if (dead(x)) Z.append(el("div", "t nil")); else if (!cont(x) && d.names.length > 1 && d.names.length <= 4) pick(Z, x, d.names.length); else level(Z, x, []);
     const e = Z.lastChild; e.dataset.k = k; e.querySelector("b")?.insertAdjacentHTML("afterbegin", `<i>${k + 1}</i>`);
   });
-  mix(); head(); dev.watchSteps(null, dev.sel);
+  const reset = buildReset(p, { dev, el, say, on }); mix(); head(); dev.watchSteps(null, dev.sel);
   return { mix, off: () => { offs.forEach((f) => f()); cancelAnimationFrame(rq); dev.stepsOn = null; } };
 }
