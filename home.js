@@ -5,7 +5,7 @@ import { buildReset } from "./reset.js";
 import { P, isKit, show } from "./skiff.js";
 
 // les pas d'une piste : hauteur des notes, ou voies d'une batterie, sur toute la longueur du motif
-function roll(steps, len, kit) {
+export function roll(steps, len, kit) {
   const ev = [], ys = new Set(); let last = null;
   for (let s = 0; s < len; s++) {
     const q = steps[s]; if (!q || q.time === 2) { last = null; continue; } if (q.time === 1) { last?.forEach((e) => { e.n++; }); continue; }
