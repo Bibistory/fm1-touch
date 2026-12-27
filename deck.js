@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Son > Effets et Accords, comme l'écran Arp : une ligne par page du FM-1, une colonne par potard, le cadre sur la page que
+// les potards contrôlent. À gauche, toutes les pages dans l'ordre de SELECT, chacune avec son interrupteur. D'après params.c, slicer.c, chord.c, duck.c.
+import { F, G, P, show } from "./skiff.js";
+const DMODE = G + 27, COL = ["#ff5a36", "#22c3b4", "#ffbf00", "#9580ff", "#ff6fae", "#a3e635"];
+const SL_PAT = [0x5555, 0xB6DB, 0x5249, 0xB777, 0x6D6D, 0x0F0F, 0x1111, 0x54A5, 0x5333, 0xA929, 0xAAFF, 0xD501, 0xAAAA, 0xAB6B, 0xBB5D, 0x7597];
+// les durées utiles, dans l'ordre du potard (DTIME_ORDER, SLDIV_ORDER) ; les autres restent au potard
+const DTIME = ["1/4", "1/8D", "1/8", "8T", "1/16", "16T"], SLDIV = ["1/8", "8T", "1/16", "16T", "1/32", "32T"];
+const BEATS = { "1/4": 1, "1/8": .5, "1/16": .25, "1/32": .125, "8T": 1 / 3, "16T": 1 / 6, "1/2": 2, "1/1": 4, "2BAR": 8, "4BAR": 16, "1/8D": .75, "1/16D": .375, "1/4D": 1.5 };
+const NOTE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], KEYB = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0];
+const SCALE = [0xfff, 0xab5, 0x5ad, 0x6ad, 0x6b5, 0x295, 0x4a9, 0x9ad, 0x5ab, 0xad5, 0x56b, 0xaad, 0x4e9, 0x555, 0x6db, 0xb6d];
+const SHAPE = [[0, 4, 7], [0, 3, 7], [0, 4, 7, 10], [0, 4, 7, 11], [0, 3, 7, 10], [0, 5, 7], [0, 7, 12]];
+
+// l'accord que joue la touche `key` (chord.c chord_make) : { r, iv : demi-tons au-dessus de r, m : ses sons }
+export function chordOf(mode, voic, root, scale, key) {
+  if (!mode) return null; let r = key, iv;
+  if (mode >= 3) iv = [...SHAPE[mode - 3]];
+  else {
+    let m = SCALE[scale]; if (m === 0xFFF) m = SCALE[1]; const on = (n) => m >> ((n - root + 120) % 12) & 1; while (!on(r)) r--;
+    const deg = [...Array(12).keys()].filter((i) => m >> i & 1), at = deg.indexOf((r - root + 120) % 12), c = deg.length;
+    iv = Array.from({ length: mode === 2 ? 4 : 3 }, (_, i) => { const k = at + 2 * i; return deg[k % c] + 12 * Math.floor(k / c) - deg[at]; });
+  }
+  const m = iv.reduce((a, i) => a | 1 << i % 12, 0);
+  if (voic === 1 && iv.length >= 3) iv[1] += 12;
+  else if (voic === 2 || voic === 3) for (let j = 1; j < voic; j++) iv.push(iv.shift() + 12);
+  else if (voic === 4) { if (iv.length === 4) iv.splice(2, 1); iv.unshift(-12); }
+  return { r, m, iv: [...new Set(iv)].sort((a, b) => a - b) };
+}
+export function chordName(r, m) {
+  const b = (i) => m >> i & 1, mi = b(3), ma = b(4), b5 = b(6), p5 = b(7), s5 = b(8), d7 = b(9), m7 = b(10), M7 = b(11);
+  return NOTE[r % 12] + (mi && !ma && b5 && !p5 ? (d7 ? "dim7" : m7 ? "m7b5" : "dim") : ma && !mi && s5 && !p5 ? (m7 ? "+7" : M7 ? "+M7" : "aug") : ma && !mi ? (m7 ? "7" : M7 ? "maj7" : d7 ? "6" : "")
+    : mi ? (m7 ? "m7" : M7 ? "mM7" : d7 ? "m6" : "m") : b(5) ? (m7 ? "7sus4" : "sus4") : b(2) ? (m7 ? "7sus2" : "sus2") : "5");
+}
+
+const last = {}, dry = {};                   // ce que l'interrupteur remet, par piste
+// par page : ce que coupe son interrupteur, et ce qu'il met si rien n'a encore été réglé
+const SW = { Delay: [P.DLY, 64], Reverb: [P.REV, 64], Drive: [P.DIST, 64], Insert: [P.ITYPE, 9], Slicer: [P.SLCR, 1], Duck: [92, 1], Gamme: [27, 1], Accord: [81, 1], Follow: [135, 1] };
+const SENDS = [P.DIST, P.CHOR, P.DLY, P.REV], cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const bars = (n, dep = 0) => `<em class="bars">${[...Array(16)].map((_, s) => `<i class="${SL_PAT[n - 1] >> s & 1 ? "on" : ""}" style="height:${SL_PAT[n - 1] >> s & 1 ? 100 : 12 + 88 * (1 - dep)}%"></i>`).join("")}</em>`;
+const kbd = (n, on, ro) => `<em class="kb">${[...Array(n)].map((_, i) => `<i class="${KEYB[i % 12] ? "bk" : ""}${on(i) ? " on" : ""}${on(i) && i % 12 === ro % 12 ? " ro" : ""}"></i>`).join("")}</em>`;
+const svg = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path/></svg>';
+
+// rend frame(page) : déplace le cadre, ou dit non si la page n'est pas sur les deux lignes affichées
+export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, level, paint, norm, put, cont, say, flat, pages, cur, open }) {
+  const set = (x, v) => { dev.set(x, v); paint.get(x)?.(); }, tie = (x, f) => { const o = paint.get(x); paint.set(x, () => { o?.(); f(); }); f(); };
+  const txt = (x) => show(dev.dsc(x), dev.val(x)).join(" ").trim(), v = (x) => dev.val(x);
+  const D = el("div", "deck"), L = el("div", "dl"), R = el("div", "arps"); D.append(L, R); root.append(D);
+  R.append(el("div", "khead", [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")));
+  const chord = () => chordOf(v(81), v(82), v(25), v(26), 60 + v(25)), one = () => v(P.VOICE) && !v(P.AMODE);
+  const notes = () => { const c = chord(); return c ? new Set((one() ? [0] : c.iv).map((i) => c.r + i - 48)) : new Set(); };
+  const marks = (x, d) => SENDS.includes(x) ? [["0", 0], ["25", 32], ["50", 64], ["100", 127]] : x === P.STRUM ? [0, 20, 40, 80].map((n) => [String(n), n]) : d.split || d.fmt === F.INT ? []
+    : d.fmt === F.BIPCT ? [["−50", -32], ["0", 0], ["+50", 32]] : d.fmt === F.SEMI ? [["−12", -12], ["0", 0], ["+7", 7], ["+12", 12]] : d.fmt === F.SHAPE ? [["LP", 0], ["BP", 64], ["HP", 127]] : d.fmt === F.PCT ? undefined : [];
+  // un dessin dans une case, refait quand un des réglages xs bouge
+  const draw = (e, f, ...xs) => { const p = e.querySelector("path"); xs.forEach((x) => tie(x, () => p.setAttribute("d", f()))); };
+  const under = (e, note) => { e.insertAdjacentHTML("afterbegin", svg); e.firstChild.classList.add("bg"); if (note) e.append(el("small", "all", "commun aux six pistes")); return e; };
+
+  const row = (q) => {
+    const Z = el("section", "apg"), t = q.t; Z.setAttribute("aria-label", `Page ${t} du FM-1`); R.append(Z); Z.addEventListener("pointerdown", () => { if (q !== at) open(q); }, true);
+    const it = v(P.ITYPE), pads = flat(t) ? [] : t === "Mix" ? [0, 2] : t === "Delay" || t === "Reverb" ? [2] : t === "Insert" && it ? [it === 9 ? 1 : 2] : [];
+    for (let k = 0; k < 4; k++) {
+      const x = q.ids[k], d = x === null ? null : dev.dsc(x), n0 = Z.children.length;
+      if (!d) Z.append(t === "Follow" ? el("div", "t nil") : el("div", "t gr", "<b>Aperçu</b>" + svg));
+      else if (pads.includes(k) && cont(x) && cont(q.ids[k + 1])) { pad(Z, k, x, q.ids[k + 1]); Z.lastChild.dataset.k = `${k} ${k + 1}`; k++; continue; }
+      else if (x === G + 4) times(Z, x, DTIME, 3); else if (x === P.SLRATE) times(Z, x, SLDIV, 3);
+      else if (x === P.SLPAT) long(Z, x, 4, D, { only: 1, pic: () => bars(v(x), v(P.SLDEPTH) / 127), dress: (o) => o.querySelectorAll("button").forEach((b, i) => { b.classList.add("pt"); b.innerHTML = `<span>${i + 1}</span>${bars(i + 1, 1)}`; }) });
+      else if (x === 25) long(Z, x, 4, D, { names: NOTE }); else if (x === P.ITYPE) long(Z, x, 5, D);
+      else if (x === 26) long(Z, x, 4, D, { pic: () => kbd(12, (i) => SCALE[v(26)] >> ((i - v(25) + 12) % 12) & 1, v(25)) });
+      else if (x === 81) long(Z, x, 5, D, { tag: () => { const c = chord(); return c ? chordName(c.r, c.m) : ""; } });
+      else if (x === 82) long(Z, x, 5, D, { pic: () => { const n = notes(), c = chord(), lo = n.size ? Math.floor(Math.min(...n) / 12) * 12 : 0; return kbd(Math.max(...n, 0) - lo < 24 ? 24 : 36, (i) => n.has(i + lo), c ? c.r : 0); }, tag: () => v(81) && one() ? "mono" : null });
+      else if (d.fmt === F.ENUM) pick(Z, x, d.names.length > 6 ? 4 : d.names.length > 3 ? 2 : 1); else level(Z, x, marks(x, d));
+      if (Z.children.length > n0) Z.lastChild.dataset.k = k;
+    }
+    const T = Z.children, re = (e, ...ys) => ys.forEach((y) => tie(y, e.own));
+    if (t === "Slicer") { re(T[1], P.SLDEPTH); tie(P.SLCR, () => T[1].classList.toggle("out", !v(P.SLCR))); }
+    if (t === "Insert" && !it) [...T].slice(1).forEach((e) => e.classList.add("out"));
+    if (t === "Duck" || t === "Follow") T[0].querySelectorAll("button").forEach((b, i) => { if (i) b.style.setProperty("--c", COL[i - 1]); });
+    if (t === "Duck") draw(T[3], () => { const a = v(92) ? v(93) / 127 : 0, r = 8 + norm(94) * 82; let s = `M0 12L6 12L8 ${12 + a * 78}`; for (let i = 1; i <= 20; i++) s += `L${8 + r * i / 20} ${12 + a * 78 * (1 - i / 20) ** 2}`; return s + "L100 12"; }, 92, 93, 94);
+    if (t === "Drive") draw(T[3], () => { const on = v(P.DIST), g = 1 + on / 127 * 4, ty = v(95); let s = ""; for (let i = 0; i <= 80; i++) { const y0 = Math.sin(i / 80 * Math.PI * 2) * g, c = cl(y0, -1, 1), y = !on ? y0 : ty === 0 ? Math.tanh(y0) : ty === 1 ? c : ty === 2 ? 2 / Math.PI * Math.asin(Math.sin(y0 * Math.PI / 2)) : ty === 3 ? Math.round(c * 3) / 3 : y0 > 0 ? Math.tanh(y0 * 2) : Math.tanh(y0) * .55; s += `${i ? "L" : "M"}${i * 1.25} ${50 - y * 42}`; } return s; }, P.DIST, 95);
+    const xy = Z.querySelector(".xy");
+    if (xy && t === "Delay") draw(under(xy, 1), () => { const b = BEATS[txt(G + 4)] || .5, f = v(G + 5) / 127; let s = ""; for (let i = 0, h = 1; i < 64 && i * b < 4 && h > .03; i++, h *= f) s += `M${4 + i * b * 24} 100V${100 - h * 62}`; return s; }, G + 4, G + 5);
+    if (xy && t === "Reverb") { draw(under(xy, 1), () => { const l = 14 + norm(G + 8) * 84; let s = "M0 100V40"; for (let i = 1; i <= 20; i++) s += `L${l * i / 20} ${100 - 60 * (1 - i / 20) ** 2}`; return s + "Z"; }, G + 8); xy.firstChild.classList.add("fill"); }
+    if (xy && t === "Insert" && it === 9) draw(under(xy), () => { const c = norm(P.IA) * 100, q2 = 1 + norm(P.IB) * 7, m = v(P.IC) / 127, lp = cl(1 - 2 * m), hp = cl(2 * m - 1), bp = 1 - Math.abs(2 * m - 1); let s = ""; for (let i = 0; i <= 100; i++) { const w = 2 ** ((i - c) / 9), de = Math.hypot(1 - w * w, w / q2) || 1e-3, y = (lp + hp * w * w + bp * w / q2) / de; s += `${i ? "L" : "M"}${i} ${cl(100 - Math.log2(1 + y) * 34, 2, 100)}`; } return s; }, P.IA, P.IB, P.IC);
+    if (t === "Gamme") re(T[1], 25); if (t === "Accord") { re(T[0], 82, 25, 26, P.VOICE); re(T[1], 81, 25, 26, P.VOICE); }
+    return Z;
+  };
+  const i0 = pages.indexOf(cur) & ~1, win = pages.slice(i0, i0 + 2); let at = cur; const rows = win.map(row);
+  // dernière page seule : la deuxième ligne montre ce que règle le potard PRESETS, ou les notes jouées
+  if (win.length < 2) {
+    const Z = el("section", "apg more"); R.append(Z);
+    if (win[0].t === "Duck") {
+      if (dev.dsc(DMODE)) { const e = el("div", "t pick sp", "<b>DELAY · MODE</b><small>potard PRESETS</small>"); e.style.setProperty("--n", 3); const bs = ["Mono", "Stéréo", "Ping-pong"].map((n, k) => { const b = el("button", "", n); b.onclick = () => set(DMODE, k); e.append(b); return b; }); Z.append(e); tie(DMODE, () => bs.forEach((b, k) => b.setAttribute("aria-pressed", v(DMODE) === k))); }
+      level(Z, P.IMIX, undefined, "INSERT · MIX"); Z.lastChild.classList.add("sp");
+    } else { const e = el("div", "t all4", "<b></b><div></div>"); Z.append(e); const f = () => { const c = chord(), n = notes(); e.firstChild.textContent = c ? `ACCORD ${chordName(c.r, c.m)}${one() ? " · voix mono, une note" : ""}` : `GAMME ${NOTE[v(25)]} ${txt(26)}`; e.lastChild.innerHTML = kbd(36, c ? (i) => n.has(i) : (i) => SCALE[v(26)] >> ((i - v(25) + 12) % 12) & 1, c ? c.r : v(25)); }; [25, 26, 81, 82].forEach((x) => tie(x, f)); }
+  }
+  // --- les pages, dans l'ordre de SELECT
+  L.style.setProperty("--n", pages.length); if (pages.length < 5) L.classList.add("tall");
+  for (const q of pages) {
+    const w = el("div", "dc"), a = el("button", "nm", `<b>${q.t}</b>${pages.length < 5 ? "<small></small>" : ""}`), m = el("button", "mu"); a.q = q; a.onclick = () => open(q); w.append(a, m); L.append(w);
+    const t = dev.sel, s = SW[q.t];
+    if (s) {
+      const [x, def] = s, key = t + ":" + x; m.setAttribute("aria-label", `${q.t} : couper ou remettre`);
+      m.onclick = () => { const o = v(x); if (o) last[key] = o; set(x, o ? 0 : last[key] || (def === 1 && t === 0 && (x === 92 || x === 135) ? 2 : def)); };
+      tie(x, () => { const o = v(x); m.textContent = o ? txt(x) : "OFF"; w.classList.toggle("off", !o); });
+    } else {
+      m.setAttribute("aria-label", "Tous les effets : couper ou remettre");
+      m.onclick = () => { const o = SENDS.map(v); if (o.some(Boolean)) { dry[t] = o; SENDS.forEach((x) => set(x, 0)); } else if (dry[t]) SENDS.forEach((x, i) => set(x, dry[t][i])); else say("Rien à remettre : monte d'abord un effet."); };
+      const f = () => { const n = SENDS.filter((x) => dev.val(x)).length; m.textContent = n ? n + " / 4" : "OFF"; w.classList.toggle("off", !n); }; SENDS.forEach((x) => tie(x, f));
+    }
+    if (pages.length < 5) { const f = () => { a.lastChild.textContent = q.ids.filter((x) => x !== null).map((x) => x === 25 ? NOTE[dev.val(x)] : txt(x)).join(" · "); }; q.ids.forEach((x) => x !== null && tie(x, f)); }
+  }
+  const frame = (q) => { if (!win.includes(q)) return false; if (q !== at) D.querySelector(".over")?.remove(); at = q; rows.forEach((r, i) => r.classList.toggle("act", win[i] === q)); L.querySelectorAll(".nm").forEach((b) => b.setAttribute("aria-pressed", b.q === q)); return true; };
+  frame(cur); return frame;
+}

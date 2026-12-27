@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // L'état du FM-1 vu par l'app : lecture au branchement, suivi en direct, navigation, effets tenus.
 import { C, Link, ports, rd, str, u32, v14 } from "./midi.js";
-import { BLACK, E, EN, EUCLID, FAM, FX, G, P, PANEL_BTN, B, WHITE, detents, engOf, vis } from "./skiff.js";
+import { F, BLACK, E, EN, EUCLID, FAM, FX, G, P, PANEL_BTN, B, WHITE, detents, engOf, vis } from "./skiff.js";
 const JOURNAL = "fm1-effets-tenus", SOLO = "fm1-solo";
 const BUF = new Set([0, 2, 4, 6, 11, 12, 14, 16, 21, 23]);      // les effets à mémoire : le dernier appuyé joue
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -47,6 +47,7 @@ export class Device extends EventTarget {
   }
   async load(progress) {
     const ids = new Set([P.LEVEL, P.PAN]); for (const f of Object.values(FAM)) for (const p of f.pages) p.ids?.forEach((x) => x !== null && x < E && ids.add(x));
+    for (const p of FAM.FX.pages) if (p.extra && p.extra - G < this.gc) ids.add(p.extra);
     const all = [...ids], n = all.length + 18; let k = 0; const tick = () => progress?.(++k / n);
     await this.link.ask(C.WATCH, [3]);
     for (const x of all) { this.desc.set(x, await this.readDesc(x)); tick(); }
@@ -78,7 +79,13 @@ export class Device extends EventTarget {
     for (let k = 0; k < 8; k++) this.edesc.set(k, await this.readDesc(E + k));
     await this.readInsert();
   }
-  async readInsert() { for (const x of [P.IA, P.IB, P.IC]) this.desc.set(x, await this.readDesc(x)); }
+  async readInsert() {
+    for (const x of [P.IA, P.IB, P.IC]) this.desc.set(x, await this.readDesc(x));
+    // le protocole n'envoie que A, B, C : leur sens dépend du type (params.c INS_DESC, N_IBITS, N_IRATE)
+    const ty = this.val(P.ITYPE), l = !ty ? null : ty < 5 ? [["DRIVE", F.PCT], ["TONE", F.CUT], ["LEVEL", F.DB]] : ty === 5 ? [["BITS", F.INT, Array.from({ length: 16 }, (_, i) => String(i + 1))], ["RATE", F.INT, "689 919 1.1k 1.4k 1.8k 2.2k 2.8k 3.7k 4.4k 5.5k 7.4k 8.8k 11k 15k 22k 44k".split(" ")], ["LPF", F.CUT]]
+      : ty < 9 ? [["RATE", F.HZ], ["DEPTH", F.PCT], ["FDBK", F.PCT]] : [["CUTOFF", F.CUT], ["RES", F.PCT], ["SHAPE", F.SHAPE]];
+    l?.forEach(([label, fmt, split], k) => Object.assign(this.desc.get(P.IA + k), { label, fmt, split }));
+  }
   get eng() { return engOf(this.t[this.sel].eng); }
   dsc(x) { return x === null ? null : x >= E ? this.edesc.get(x - E) : this.desc.get(x); }
   val(x) { return x >= G && x < E ? this.g[x - G] : this.t[this.sel].p[this.id(x)]; }
@@ -325,7 +332,7 @@ export class Device extends EventTarget {
   }
   // un potard vient de changer le réglage x : la page du FM-1 est forcément la sienne (rattrape un cran de SELECT manqué)
   turned(fam, x) {
-    const i = FAM[fam].pages.findIndex((p) => p.ids?.includes(x)); if (i < 0 || this.nav || performance.now() - (this.kt || -1e4) > 150 || performance.now() - (this.st || -1e4) < 400) return -1;
+    const l = FAM[fam].pages, i = this.loc?.page?.ids?.includes(x) ? l.indexOf(this.loc.page) : l.findIndex((p) => p.ids?.includes(x)); if (i < 0 || this.nav || performance.now() - (this.kt || -1e4) > 150 || performance.now() - (this.st || -1e4) < 400) return -1;
     this.loc = { fam, page: FAM[fam].pages[i] }; return i;
   }
   stepped(s) {

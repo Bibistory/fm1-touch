@@ -4,7 +4,7 @@ import { TIME_MS_X10, LFO_HZ_X100, CUTOFF_HZ } from "./tables.js";
 export const F = { INT: 0, PCT: 1, BIPCT: 2, TIME: 3, HZ: 4, CUT: 5, DB: 6, SEMI: 7, ENUM: 8, BPM: 9, NOTE: 10, ONOFF: 11, SHAPE: 15 };
 export const G = 1000;                      // un id global g s'écrit G + g
 export const E = 2000;                      // un paramètre moteur n s'écrit E + n
-export const P = { LEVEL: 0, DIST: 33, CHOR: 34, DLY: 35, REV: 36, PAN: 39, MUTE: 40, ROOT: 25, SCALE: 26, SLEN: 29, SDIV: 30, SSWING: 31, SGATE: 32, AMODE: 17, ARATE: 18, AOCT: 19, AGATE: 20, ASWING: 21, APROB: 22, AHOLD: 23, AORDER: 24, GLIDE: 38, VOICE: 37, DIR: 91, SLCR: 45, SLPAT: 46, SLRATE: 47, SLDEPTH: 48, ITYPE: 121, IA: 122, IB: 123, IC: 124, IMIX: 125 };
+export const P = { LEVEL: 0, DIST: 33, CHOR: 34, DLY: 35, REV: 36, PAN: 39, MUTE: 40, STRUM: 138, ROOT: 25, SCALE: 26, SLEN: 29, SDIV: 30, SSWING: 31, SGATE: 32, AMODE: 17, ARATE: 18, AOCT: 19, AGATE: 20, ASWING: 21, APROB: 22, AHOLD: 23, AORDER: 24, GLIDE: 38, VOICE: 37, DIR: 91, SLCR: 45, SLPAT: 46, SLRATE: 47, SLDEPTH: 48, ITYPE: 121, IA: 122, IB: 123, IC: 124, IMIX: 125 };
 export const B = { FX: 0, SCL: 1, ENV: 2, LFO: 3, EDIT: 4, GLO: 5, HOME: 6, SAVE: 7, ARP: 8, SEQ: 9, OCTDN: 12, OCTUP: 13 };
 export const PANEL_BTN = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 1];   // étiquette -> bouton matriciel (panel.c)
 export const EN = { SELECT: 0, ALGO: 1, PRESETS: 2, K1: 3 };
@@ -21,6 +21,9 @@ export const ENG = {
   13: e([0, 1, 3, 6], 7, ["filtre", "stutter", "echo"], { slices: 1 }), 14: e([0, 1, 2, 3], null, ["crush", "echo", "stutter"], { oneshot: 1, lanes: 1, sheet: 1 }),
 };
 export const engOf = (n) => ENG[n] || ENG[0];
+// batterie (kits, boucles découpées) ou synthé : l'icône d'une piste
+export const isKit = (n) => !!(engOf(n).oneshot || engOf(n).slices);
+export const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${isKit(n) ? "M3 12c0-2 4-3.4 9-3.4s9 1.400 9 3.400-4 3.400-9 3.400-9-1.400-9-3.400zM3 12v6c0 2 4 3.400 9 3.400s9-1.400 9-3.400v-6M10 11.500 4 3M14 11.500 20 3" : "M2.500 5.500h19v14h-19zM8.800 12.500v7M15.200 12.500v7M7.300 5.500v7h3v-7M13.700 5.500v7h3v-7"}"/></svg>`;
 
 // Les pages, dans l'ordre du FM-1. on(e) : visible sur ce moteur. pad : colonnes réunies en XY. hid : page que l'app ne
 // montre pas encore mais que SELECT traverse (w : ses crans, 1 par défaut)
@@ -28,9 +31,9 @@ const mel = (e) => !e.oneshot, env = (e) => !e.oneshot && !e.ownenv;
 export const FAM = {
   ENV: { btn: B.ENV, pages: [{ t: "Env", ids: [1, 2, 3, 4], env: 1, on: env }, { t: "Env 2", ids: [97, 98, 99, 100], env: 1, on: env }] },
   LFO: { btn: B.LFO, pages: [{ t: "LFO", ids: [9, 10, 11, 12] }, { t: "LFO 2", ids: [117, 118, 119, 126] }] },
-  FX: { btn: B.FX, pages: [{ t: "Mix", ids: [33, 34, 35, 36], pad: [0, 2] }, { t: "Delay", ids: [35, G + 4, G + 5, G + 6], pad: [2] },
-    { t: "Reverb", ids: [36, G + 24, G + 8, G + 9], pad: [2] }, { t: "Drive", ids: [33, 95, 96, null] }, { t: "Insert", ids: [121, 122, 123, 124], pad: [2] },
-    { t: "Slicer", ids: [45, 46, 47, 48] }, { t: "Duck", ids: [92, 93, 94, null], pad: [1] }] },
+  FX: { btn: B.FX, pages: [{ t: "Mix", ids: [33, 34, 35, 36] }, { t: "Delay", ids: [35, G + 4, G + 5, G + 6], pad: [2], extra: G + 27 },
+    { t: "Reverb", ids: [36, G + 24, G + 8, G + 9], pad: [2] }, { t: "Drive", ids: [33, 95, 96, null] }, { t: "Insert", ids: [121, 122, 123, 124], pad: [2], extra: 125 },
+    { t: "Slicer", ids: [45, 46, 47, 48] }, { t: "Duck", ids: [92, 93, 94, null] }] },
   SCL: { btn: B.SCL, pages: [{ t: "Gamme", ids: [25, 26, 27, 28], on: mel }, { t: "Accord", ids: [81, 82, 138, 139], on: mel }, { t: "Follow", ids: [135, 136, 137, null], on: mel }] },
   EDIT: { btn: B.EDIT, pages: [{ t: "Moteur 1", ids: [E, E + 1, E + 2, E + 3] }, { t: "Moteur 2", ids: [E + 4, E + 5, E + 6, E + 7] },
     { hid: 1, w: 10, on: (e) => e.sheets }, { hid: 1, on: (e) => e.lanes === 2 }, { hid: 1, w: "dx", on: (e) => e.sheet }, { hid: 1, on: (e) => e.lanes }, { hid: 1, on: (e) => e.slices },
@@ -38,7 +41,7 @@ export const FAM = {
   ARP: { btn: B.ARP, pages: [{ t: "Arp", ids: [17, 18, 19, 20] }, { t: "Arp 2", ids: [21, 22, 23, 24] }] },
   SEQ: { btn: B.SEQ, pages: [{ t: "Pas" }, { t: "Notes" }, { t: "Motif", ids: [29, 30, 31, 32, 91] }, { t: "Auto" }, { t: "Morceau" }] },
 };
-export const ZONES = [["Essentiel", null], ["Moteur", "EDIT"], ["Enveloppe", "ENV"], ["LFO", "LFO"], ["Effets", "FX"], ["Accord", "SCL"]];
+export const ZONES = [["Essentiel", null], ["Moteur", "EDIT"], ["Enveloppe", "ENV"], ["LFO", "LFO"], ["Effets", "FX"], ["Accords", "SCL"]];
 export const vis = (fam, e) => FAM[fam].pages.filter((p) => !p.on || p.on(e));
 export const shown = (fam, e) => vis(fam, e).filter((p) => !p.hid);
 // crans de SELECT depuis la première page de la famille
@@ -64,7 +67,7 @@ export const EUCLID = 7;
 
 const fix = (x, n) => x.toFixed(n);
 export function show(d, v) {
-  if (!d) return ["", ""];
+  if (!d) return ["", ""]; if (d.split) return [d.split[v >> 3], d.unit || ""];
   switch (d.fmt) {
     case F.ENUM: return [d.names[v - d.min] ?? String(v), ""];
     case F.PCT: return [String(d.max === 100 ? v : Math.floor((v * 100 + 63) / 127)), "%"];

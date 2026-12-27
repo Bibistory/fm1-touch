@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // L'écran Séq. À gauche, toujours les six pistes : toucher le nom ouvre la piste, toucher « Joue » la coupe ou la relance.
 // À droite : les pas de toutes les pistes, ou les notes de la piste ouverte. Le doigt pose et retire, en glissant aussi.
-import { FAM, P } from "./skiff.js";
+import { FAM, P, icon } from "./skiff.js";
 import { buildPat } from "./pat.js";
 const LANES = ["KICK", "SNARE", "CLAP", "CL HAT", "OP HAT", "TOM", "RIM", "BELL"], LNOTE = [36, 38, 39, 42, 46, 45, 37, 56];
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -24,7 +24,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
   // au contact du doigt, sans attendre qu'il se lève ; le clic ne sert qu'au clavier
   const press = (b, f) => { b.onpointerdown = f; b.onclick = (ev) => { if (!ev.detail) f(); }; };
   const labs = dev.t.map((t, i) => {
-    const r = el("div", "lab"); r.style.setProperty("--c", col[i]); const b = el("button", "", `<b>T${i + 1}</b> ${dev.engines[t.eng]}`), m = el("button", "mu");
+    const r = el("div", "lab"); r.style.setProperty("--c", col[i]); const b = el("button", "", `${icon(t.eng)}<b>${i + 1}</b> ${dev.engines[t.eng]}`), m = el("button", "mu");
     press(b, () => { if (tab) { if (tab < 4 && dev.sel !== i) dev.select(i).catch(() => {}); return; } zoom = zoom === i ? null : i; top = null; if (zoom !== null && dev.sel !== i) dev.select(i).catch(() => {}); draw(); });
     press(m, () => dev.toggle(i).catch(() => {})); r.append(b, m); side.append(r); return [r, b, m];
   });
