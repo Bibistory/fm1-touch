@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { Device } from "./device.js";
+import { buildViz } from "./viz.js";
 import { COL, E, F, FAM, FX, G, MASTER, P, ZONES, engOf, icon, show, vis } from "./skiff.js";
 import { buildDeck } from "./deck.js";
 import { buildHome } from "./home.js";
@@ -27,7 +28,7 @@ async function connect(isDemo) {
     dev = await Device.open(access, (v) => { bar.style.transform = `scaleX(${v})`; });
     wanted = !isDemo; window.fm1 = { dev, demo };
     const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail));
-    on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); }); let usr = false; on("changed", ({ x }) => { if (x === E && usr !== !!dev.eng.usr) { usr = !usr; if (view === "son") page(true); } arpSeen = [x, performance.now()]; if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); if (x >= E && x < E + 8) paint.get("fm")?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => { if (view === "arp") { arpTurn(); arpKnob(k); } else if (view === "mix") { mixTurn(); mixKnob(k); } else { if (view === "son") sonTurn(); hot([k]); } });
+    on("head", () => { if (view === "mix" && mixAt === 4) mixHead(); }); on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); }); let usr = false; on("changed", ({ x }) => { if (x === E && usr !== !!dev.eng.usr) { usr = !usr; if (view === "son") page(true); } arpSeen = [x, performance.now()]; if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); if (x >= E && x < E + 8) paint.get("fm")?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => { if (view === "arp") { arpTurn(); arpKnob(k); } else if (view === "mix") { mixTurn(); mixKnob(k); } else { if (view === "son") sonTurn(); hot([k]); } });
     on("hist", undos); on("rec", recs); on("sound", () => sndSync()); on("page", () => { if (view === "son") page(); }); on("fm", () => { if (view === "son" && fam() === "EDIT") paint.forEach((f) => f()); }); on("op", () => { if (view === "son" && fam() === "EDIT" && cur().fm) page(); }); on("reload", () => { build(); tabs(); }); sndSync = buildSound($("snd"), { dev, el, say, S: snd, host: () => view === "son" ? $("pg") : $(view) }); on("goto", follow); on("lost", lost);
     $("hi").hidden = true; $("st").textContent = `Skiff ${dev.version.replace(/^\D+/, "")}`; $("st").classList.toggle("demo", !!demo);
     if (dev.recovered) say("Effets ou solo restés en place au dernier branchement : réglages d'origine remis.");
@@ -195,10 +196,10 @@ function buildJeu() {
 }
 // --- Mix : par piste, volume, pan, reverb, muet, solo
 // Le bouton GLO du FM-1 : le mixeur, puis delay, reverb, chorus et tempo, communs à tout le morceau, deux pages à la fois
-let mixAt = 0, mixFrame = () => {}, mixKnob = () => {};
+let mixAt = 0, mixHead = () => {}, mixFrame = () => {}, mixKnob = () => {};
 const mixTurn = () => { if (!arpSeen || dev.loc?.fam !== "GLO" || performance.now() - arpSeen[1] > 150) return; const i = dev.turned("GLO", arpSeen[0]); if (i >= 0 && i !== mixAt) mixFrame(i); };
 function buildMix() {
-  const R = $("mix"), pgs = FAM.GLO.pages, B = el("div", "tabs"), M = el("div", mixAt ? "arps" : "strips"); R.innerHTML = ""; R.append(NAV, B, M); paint = new Map(); mixKnob = () => {};
+  const R = $("mix"), pgs = FAM.GLO.pages, B = el("div", "tabs"), M = el("div", mixAt ? "arps" : "strips"); R.innerHTML = ""; R.classList.toggle("bus", mixAt > 0); R.append(NAV, B, M); paint = new Map(); mixKnob = mixHead = () => {};
   const go = (i) => { mixFrame(i); dev.go("GLO", pgs[i]); };
   pgs.forEach((q, i) => { const b = el("button", "", q.t); b.onclick = () => go(i); B.append(b); });
   const tabsOn = () => [...B.children].forEach((b, i) => b.setAttribute("aria-pressed", i === mixAt)), first = mixAt ? mixAt - (mixAt + 1) % 2 : 0; tabsOn(); $("lq").hidden = mixAt > 0;
@@ -207,12 +208,14 @@ function buildMix() {
   const rows = [first, first + 1].map((i) => {
     const p = el("section", "apg"); p.setAttribute("aria-label", `Page ${pgs[i].t} du FM-1`); M.append(p);
     pgs[i].ids.forEach((x) => {
-      if (x === null || dead(x)) p.append(el("div", "t off")); else if (x === G + 4) times(p, x, ["1/4", "1/8D", "1/8", "8T", "1/16", "16T"], 3); else if (x === G) level(p, x, [90, 120, 140, 170].map((n) => [String(n), n])); else if (cont(x)) level(p, x); else pick(p, x, 3);
+      if (x === null || dead(x)) p.append(el("div", "t off")); else if (x === G + 4) times(p, x, ["1/4", "1/8D", "1/8", "8T", "1/16", "16T"], 3); else if (x === G) level(p, x, [90, 120, 140].map((n) => [String(n), n])); else if (cont(x)) level(p, x); else pick(p, x, 1);
       p.lastChild.dataset.k = pgs[i].ids.indexOf(x);
     });
     p.addEventListener("pointerdown", () => { if (i !== mixAt) go(i); }, true); return p;
   });
-  mixFrame = (i) => { if (!i || i < first || i > first + 1) { mixAt = i; return buildMix(); } mixAt = i; tabsOn(); rows.forEach((p, k) => p.classList.toggle("act", first + k === i)); };
+  // à gauche, le dessin de la page encadrée ; il suit chaque réglage, au doigt comme au potard
+  const vz = buildViz(dev, { el, pick }); M.before(vz.el); paint.forEach((f, x) => paint.set(x, () => { f(); vz.f(); })); mixHead = vz.f;
+  mixFrame = (i) => { if (!i || i < first || i > first + 1) { mixAt = i; return buildMix(); } mixAt = i; vz.to(i); tabsOn(); rows.forEach((p, k) => p.classList.toggle("act", first + k === i)); };
   mixKnob = (k) => { for (const e of [rows[mixAt - first].children[k], kh.children[k]]) { e.classList.add("hot"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("hot"), 700); } };
   mixFrame(mixAt); mixPaint = () => paint.forEach((f) => f());
 }

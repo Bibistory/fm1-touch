@@ -2,7 +2,7 @@
 
 Écran tactile pour le synthé M-VAVE FM-1 sous firmware Skiff 2.7 ou plus. Téléphone en paysage, Chrome sur Android, USB-C.
 
-- **Barre du haut** : Séq et Arp ; annuler, rétablir, lecture, REC, métronome ; le moteur et le preset de la piste (toucher ouvre la liste) ; puis Punch FX et Mix à part.
+- **Barre du haut** : Séq, Arp et Mix ; annuler, rétablir, lecture, REC, métronome ; le moteur et le preset de la piste (toucher ouvre la liste) ; puis Punch FX à part.
 - **Colonne Home, FX, Scale, Env, LFO, Engine** : visible sur tous les écrans, dans l'ordre des boutons du FM-1.
 - **Home** : le récap des six pistes avec volume, muet, solo et Reset (recharge le preset de la piste choisie), puis les quatre réglages alignés sur les potards 1 à 4.
 - **Une couleur par potard**, la même sur toutes les pages : 1 violet, 2 rose, 3 jaune, 4 orange (`--k1` à `--k4` dans `style.css`). Les pistes ont des couleurs froides, le bouton d'effacement et REC restent rouges.
@@ -12,7 +12,7 @@
 - **Séq** : les cinq pages du bouton SEQ, dans l'ordre du FM-1. Notes (toutes les voies d'une batterie, ou les notes d'un synthé, sur 16 pas, avec les quatre réglages des potards ; taper pose ou retire, glisser déplace ; « 6 pistes » montre tout le monde), Feel (chance, condition, ratchet, nudge, type ; même écran que Notes, le cadre clair change de ligne avec SELECT), Pattern (longueur, division, swing, gate, sens, outils), Auto (automation), Song (l'ordre des motifs et les scènes).
 - **FX et Scale** : même présentation que l'Arp, avec la barre des pages dans l'ordre de SELECT et un interrupteur par page.
 - **Arp** : les deux pages du FM-1, une ligne chacune sous les quatre potards ; le cadre suit SELECT.
-- **Mix** : les pages du bouton GLO. Mixer (volume, pan, reverb, muet et solo des six pistes), Delay, Reverb, Chorus, Global (tempo, swing).
+- **Mix** : les pages du bouton GLO. Mixer (volume, pan, reverb, muet et solo des six pistes), puis Delay avec Reverb, et Chorus avec Global (tempo, swing) : à gauche le dessin de la page que SELECT encadre, à droite les quatre potards.
 - **Annuler / rétablir** : 50 gestes, au doigt comme aux potards, outils, prises et sons chargés compris. Pas les effets tenus, les coupures ni les listes de Song.
 - **REC et métronome** : dans la barre. À l'arrêt, REC lance le décompte de Skiff (une mesure).
 - **Punch FX** : six pistes, trois effets tenus par piste, effets sur tout le mix. Les réglages d'origine reviennent au lâcher.
