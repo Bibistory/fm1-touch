@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Son > Effets et Accords, comme l'écran Arp : une ligne par page du FM-1, une colonne par potard, le cadre sur la page que
 // les potards contrôlent. En haut, toutes les pages dans l'ordre de SELECT, chacune avec son interrupteur. D'après params.c, slicer.c, chord.c, duck.c.
-import { E, EDEST, F, FM, G, P, ROUTES, freeRoutes, idsOf, pageName, show } from "./skiff.js";
+import { E, EDEST, F, FM, G, LDEST, P, ROUTES, freeRoutes, idsOf, pageName, show } from "./skiff.js";
 import { algPic, buildFm } from "./fm.js";
 import { I, RATIOS } from "./fm6.js";
+import { LFO_HZ_X100, TIME_MS_X10 } from "./tables.js";
 const DMODE = G + 27, LANES = ["KICK", "SNARE", "CLAP", "CL HAT", "OP HAT", "TOM", "RIM", "BELL"];
 const SL_PAT = [0x5555, 0xB6DB, 0x5249, 0xB777, 0x6D6D, 0x0F0F, 0x1111, 0x54A5, 0x5333, 0xA929, 0xAAFF, 0xD501, 0xAAAA, 0xAB6B, 0xBB5D, 0x7597];
 // les durées utiles, dans l'ordre du potard (DTIME_ORDER, SLDIV_ORDER) ; les autres restent au potard
@@ -51,7 +52,7 @@ const svg = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="
 // --- le LFO comme il tourne (voice.c lfo_wave, ui_graph.c lfo_view_at) : phase en tours -> -1..1
 const LW = [(p) => Math.sin(p * 2 * Math.PI), (p) => { const x = (p % 1) * 4; return x < 2 ? x - 1 : 3 - x; }, (p) => (p % 1) * 2 - 1, (p) => p % 1 < .5 ? 1 : -1, (p) => { const x = Math.sin((Math.floor(p) + 1) * 78.233) * 43758.5; return (x - Math.floor(x)) * 2 - 1; }];
 const wave = (w, n, a = 40) => { let s = ""; for (let i = 0; i <= 60; i++) s += `${i ? "L" : "M"}${(i / .6).toFixed(1)} ${(50 - LW[w](Math.min(i / 60, .9999) * n) * a).toFixed(1)}`; return s; };
-const WN = ["Sinus", "Triangle", "Scie", "Carré", "Hasard"];
+const WN = ["Sinus", "Triangle", "Scie", "Carré", "Hasard"], amt = {};
 
 // rend frame(page) : déplace le cadre, ou dit non si la page n'est pas sur les deux lignes affichées
 export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, level, env, paint, norm, put, cont, dead, say, flat, pages, cur, open }) {
@@ -66,6 +67,25 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
   const draw = (e, f, ...xs) => { const p = e.querySelector("path"); xs.forEach((x) => tie(x, () => p.setAttribute("d", f()))); };
   const under = (e, note) => { e.insertAdjacentHTML("afterbegin", svg); e.firstChild.classList.add("bg"); if (note) e.append(el("small", "all", "commun aux six pistes")); return e; };
 
+  // LFO : à gauche, l'onde sur deux secondes (un tour s'il est plus lent) avec le point qui la parcourt à sa vraie vitesse,
+  // comme sur le FM-1, et dessous ce qu'elle bouge. Sans destination, le LFO ne s'entend pas
+  const scope = () => {
+    const Z = el("div", "scope", `<div class="t gr">${svg}<i class="dot"></i><b></b><small></small></div><div class="dsts"></div>`), g = Z.firstChild, xs = [9, 10, 11, 12, 117, 118, 119, G, 13, 14, 15, 16]; R.prepend(Z);
+    g.querySelector("svg").innerHTML = '<line x1="0" x2="100" y1="57" y2="57"/><path class="all"/><path class="run"/>'; const [A, B] = g.querySelectorAll("path"), dot = g.querySelector(".dot"); let y = () => 0, win = 2, pts = [], t0 = performance.now();
+    const f = () => {
+      const sy = v(117), T = sy ? BEATS[txt(117)] * 60 / v(G) : 100 / LFO_HZ_X100[v(9)], fade = v(12) ? TIME_MS_X10[v(12)] / 1e4 : 0, w = v(10), n = 300, o = win; win = Math.max(2, T); if (o !== win) t0 = performance.now();
+      y = (t) => { let q = LW[w](v(118) ? t / T : v(11) / 128 + t / T); if (v(119)) q = (q + 1) / 2; if (fade && t < fade) q *= t / fade; return 57 - q * 34; };
+      pts = Array.from({ length: n + 1 }, (_, i) => `${i ? "L" : "M"}${(i / n * 100).toFixed(2)} ${y(i / n * win).toFixed(1)}`); A.setAttribute("d", pts.join(""));
+      const off = !LDEST.some(([, x]) => v(x)) && !freeRoutes(dev.t[dev.sel].p, 1).length; g.querySelector("b").textContent = `${WN[w]} · ${sy ? txt(117) : txt(9)}`; g.querySelector("small").textContent = off ? "relié à rien" : ""; Z.classList.toggle("dim", off); Z.dataset.ms = Math.round(T * 1000);
+    };
+    const run = (now) => { if (!Z.isConnected) return; const t = (now - t0) / 1000 % win; B.setAttribute("d", pts.slice(0, Math.floor(t / win * 300) + 1).join("")); dot.style.left = t / win * 100 + "%"; dot.style.top = y(t) + "%"; requestAnimationFrame(run); };
+    xs.forEach((x) => tie(x, f)); requestAnimationFrame(run);
+    for (const [n, x] of LDEST) {
+      const d = dev.dsc(x), e = el("div", "t dst", `<b>${n}</b><output></output>`), k = dev.sel + ":" + x; Z.lastChild.append(e); e.setAttribute("role", "button"); e.setAttribute("aria-label", `LFO vers ${n}`);
+      tie(x, () => { const a = v(x), z = -d.min / (d.max - d.min), p = norm(x); e.style.setProperty("--a", Math.min(p, z)); e.style.setProperty("--b", Math.max(p, z)); e.classList.toggle("on1", !!a); e.lastChild.textContent = a ? txt(x) : "OFF"; });
+      drag(e, () => norm(x), (s, dx) => { const q = Math.round(d.min + cl(s + dx) * (d.max - d.min)); set(x, Math.abs(q) < 2 ? 0 : q); }, { up: (m, c) => { if (m || c) return; const o = v(x); if (o) amt[k] = o; set(x, o ? 0 : amt[k] || 32); } }); keys(e, (a, b) => set(x, v(x) + a + b));
+    }
+  };
   const shape = (Z, x) => { pick(Z, x, 3, WN); const e = Z.lastChild; e.classList.add("wv"); e.append(el("small", "")); e.querySelectorAll("button").forEach((b, i) => { b.setAttribute("aria-label", WN[i]); b.innerHTML = svg; b.querySelector("path").setAttribute("d", i === 4 ? "M0 60H20V20H40V80H60V35H80V65H100" : wave(i, 1)); }); tie(x, () => { e.lastChild.textContent = WN[v(x)]; }); };
   const goes = (t) => { const p = dev.t[dev.sel].p, l = t === "Env 2" ? freeRoutes(p, 9) : ["volume", ...EDEST.filter(([, i]) => p[i]).map(([n]) => n), ...freeRoutes(p, 2)]; return `${t.toUpperCase()} · ${l.length ? "agit sur " + [...new Set(l)].join(", ") : "reliée à rien, sans effet (LFO, page MOD)"}`; };
   const LS = ["OFF", "1/1", "1/2", "1/4", "1/8", "1/16"];
@@ -138,7 +158,7 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
     if (t === "Gamme") re(T[1], 25); if (t === "Accord") { re(T[0], 82, 25, 26, P.VOICE); re(T[1], 81, 25, 26, P.VOICE); }
     return Z;
   };
-  const edit = pages[0].n === 15, mod = cur.n === 4, i0 = Math.min(pages.indexOf(cur) & ~1, edit ? pages.length - 2 : 99), grp = (q) => q.n < 17 ? "ma" : q.g || "vo", win = fm6 ? pages.filter((q) => grp(q) === grp(cur)) : pages.slice(i0, i0 + 2); let at = cur; const rows = win.map(row), two = pages[0].env || pages[0].t === "LFO"; if (mod) routes(); else if (pages[0].t === "LFO") { const T = rows[0].children; tie(117, () => T[0].classList.toggle("out", !!v(117))); tie(118, () => T[2].classList.toggle("out", !!v(118))); }      // (RATE et PHASE ne servent plus)
+  const edit = pages[0].n === 15, mod = cur.n === 4, i0 = Math.min(pages.indexOf(cur) & ~1, edit ? pages.length - 2 : 99), grp = (q) => q.n < 17 ? "ma" : q.g || "vo", win = fm6 ? pages.filter((q) => grp(q) === grp(cur)) : pages.slice(i0, i0 + 2); let at = cur; const rows = win.map(row), two = pages[0].env || pages[0].t === "LFO"; if (mod) routes(); else if (pages[0].t === "LFO") { D.classList.add("lfo"); scope(); const T = rows[0].children; tie(117, () => T[0].classList.toggle("out", !!v(117))); tie(118, () => T[2].classList.toggle("out", !!v(118))); }      // (RATE et PHASE ne servent plus)
   // dernière page seule : la deuxième ligne montre ce que règle le potard PRESETS, ou les notes jouées
   if (fm6 && win[0].n < 19) { R.classList.add("fm", "r" + win.length); fmPic = buildFm(R, { dev, el, drag, paint, g: win[0].g || null, active: () => at, open: (t, same) => { const q = pages.find((p) => p.t === t); if (!same || q !== at) open(q); } }); }
   else if (win.length < 2 && !mod) {

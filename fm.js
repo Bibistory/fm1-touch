@@ -11,7 +11,7 @@ export const algPic = (a, o) => chart(a, o);
 
 // g : "to" "en" "ke" "al" "pi" "lf", ou null sur les deux pages de macros
 export function buildFm(R, { dev, el, drag, paint, g, active, open }) {
-  const Z = el("div", "fms" + (g === "al" ? " alg32" : "")), map = el("div", "t map"), ops = el("div", "ops"), V = el("div", "t cur", g === "al" ? "" : "<canvas></canvas><b></b><small></small>"); Z.append(map, ops, V); R.prepend(Z);
+  const Z = el("div", "fms" + (g === "al" ? " alg32" : "")), map = el("div", "t algm"), ops = el("div", "ops"), V = el("div", "t cur", g === "al" ? "" : "<canvas></canvas><b></b><small></small>"); Z.append(map, ops, V); R.prepend(Z);
   const p = () => dev.fm[dev.sel], macros = () => dev.t[dev.sel].p.slice(dev.pe, dev.pe + 8), set = (i, v) => dev.set(FM + i, v);
   const bs = [0, 1, 2, 3, 4, 5].map((k) => { const b = el("button", "", `<b>${k + 1}</b><span></span><i></i>`); b.onclick = () => { dev.opTo(k); if (!g) open("Tone"); }; ops.append(b); return b; });
   const al = g === "al" ? Array.from({ length: 32 }, (_, a) => { const b = el("button", "", `<span>${a + 1}</span>${chart(a, { mini: 1 })}`); b.setAttribute("aria-label", `Algorithme ${a + 1}`); b.onclick = () => set(I.AL, a); V.append(b); return b; }) : null;
