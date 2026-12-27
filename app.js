@@ -14,7 +14,7 @@ const quant = () => { const b = $("lq"), l = dev.launch; if (b.l === l) return; 
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-const APP = 28; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
+const APP = 29; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
 
 // --- branchement
 async function connect(isDemo) {
@@ -229,6 +229,26 @@ function buildMix() {
   mixKnob = (k) => { for (const e of [rows[mixAt - first].children[k]]) { e.classList.add("hot"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("hot"), 700); } };
   mixFrame(mixAt); mixPaint = () => paint.forEach((f) => f());
 }
+// Filtre d'une piste, comme sur une table de DJ : au milieu rien, à gauche on coupe les aigus, à droite les graves. C'est l'INSERT de Skiff
+// en FILTR (forme 0 passe-bas, 127 passe-haut). Un autre effet dans l'INSERT ne se remplace qu'au second geste, et revient au milieu
+const insOld = new Map();
+function filter(i, c) {
+  const e = el("div", "t fx pan flt", "<b>Filtre</b><output></output>"), o = e.lastChild; let ask = 0, hold = null, base = 0; const snd = () => dev.t[i].eng + ":" + dev.t[i].preset, was = () => { const q = insOld.get(i); return q?.k === snd() ? q.n : null; };
+  const at = () => { const [ty, a, , s] = dev.insOf(i); return !ty ? 0 : ty !== 9 || s > 42 && s < 85 ? null : s < 64 ? a - 127 : a; };
+  const sh = () => { const v = hold ?? at(), ty = dev.insOf(i)[0], x = v === null ? 0 : v; e.classList.toggle("oth", v === null); e.style.setProperty("--v", (x + 127) / 254); o.textContent = v === null ? (ty === 9 ? "BP" : dev.dsc(P.ITYPE).names[ty]) : !x ? "Off" : (x < 0 ? "LP " : "HP ") + Math.round(Math.abs(x) / 1.27); e.setAttribute("aria-label", `Filtre de la piste ${i + 1}`); };
+  const go = (v) => {
+    if (hold === null) return; v = Math.round(cl(v, -115, 115)); if (Math.abs(v) < 8) v = 0; const n = dev.insOf(i); if (hold === v) return;
+    if (n[0] !== 9 && !v) { hold = 0; return sh(); } hold = v; dev.insSet(i, [9, v < 0 ? 127 + v : v || (n[3] < 64 ? 127 : 0), n[0] === 9 ? n[2] : 40, v < 0 ? 0 : v > 0 ? 127 : n[3] < 64 ? 0 : 127, 127]); sh();
+  };
+  const end = () => { if (hold === 0 && dev.insOf(i)[0] === 9) { dev.insSet(i, was() || [0]); insOld.delete(i); } hold = null; if (i === dev.sel) dev.readInsert().catch(() => {}); sh(); };
+  const open = () => {
+    const v = at(), n = dev.insOf(i); if (v !== null) { if (!n[0]) insOld.delete(i); hold = v; return v; } hold = null;
+    if (performance.now() - ask > 5000) { ask = performance.now(); say(`L'INSERT de la piste ${i + 1} fait ${o.textContent}. Glisse encore pour mettre le filtre à la place.`); return null; }
+    ask = 0; insOld.set(i, { n, k: snd() }); hold = 0; return 0;
+  };
+  drag(e, () => base, (s, dx) => { if (s !== null) go(s + dx * 270); }, { down: () => { base = open(); }, up: (m, x) => { if (base === null) return; if (!m && !x && base) go(0); end(); } });      // un tap remet au milieu
+  keys(e, (x, y) => { const v = open(); if (v !== null) { go(v + (x + y) * 8); end(); } }); c.append(e); return () => { if (hold === null) sh(); };
+}
 function strips(M) {
   const pt = [];
   dev.t.forEach((t, i) => {
@@ -240,7 +260,8 @@ function strips(M) {
       drag(e, () => dev.t[i].p[id], (s, dx, dy) => go(s + (vert ? dy : dx) * n * 1.1), { up: (m, x) => { if (vert && !m && !x && i !== dev.sel) dev.select(i).catch(() => {}); } }); keys(e, (x, y) => go(dev.t[i].p[id] + x + y)); c.append(e); pt.push(sh);
     };
     bar("f", P.LEVEL, `T${i + 1} ${dev.engines[t.eng]}`, true); bar("fx pan", P.PAN, "Pan", false, (v) => Math.abs(v) < 5 ? 0 : v); bar("fx", P.REV, "Reverb", false);
-    const w = el("div", "two"), m = el("button", "", "Muet"), s = el("button", "", "Solo"); m.onclick = () => dev.toggle(i).catch(() => {}); s.onclick = () => dev.solo(i).catch(() => {}); w.append(m, s); c.append(w); M.append(c);
+    const flt = filter(i, c); pt.push(flt);
+    const w = el("div", "two"), m = el("button", "", "Muet"), s = el("button", "", "Solo"); m.onclick = () => dev.toggle(i).catch(() => {}); s.onclick = () => dev.solo(i).catch(() => {}); w.append(m, s); c.insertBefore(w, c.lastChild); M.append(c);
     pt.push(() => { const so = dev.solos.has(i); c.classList.toggle("off", dev.mute[i]); m.classList.toggle("wait", !!dev.staged[i]); m.setAttribute("aria-pressed", dev.mute[i] && !dev.solos.size); s.setAttribute("aria-pressed", so); });
   });
   const S = [...M.querySelectorAll(".strip")]; mixKnob = (k) => { const e = S[dev.sel].children[k]; e.classList.add("hot"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("hot"), 700); };

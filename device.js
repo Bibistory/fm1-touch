@@ -172,6 +172,9 @@ export class Device extends EventTarget {
     if (x >= E && x < E + 8 && this.t[this.sel].eng === 12) this.emit("fm");
   }
   tset(t, id, v) { const d = this.desc.get(id); v = Math.max(d.min, Math.min(d.max, Math.round(v))); if (v !== this.t[t].p[id]) { this.hist.add({ t, id, from: this.t[t].p[id], to: v }); this.t[t].p[id] = v; this.send(t, id, v); } }
+  // l'INSERT d'une piste : [type, A, B, C, mix]. Les bornes de A, B et C dépendent du type, d'où l'écriture sans desc. Le type part en dernier
+  insOf(t) { return [P.ITYPE, P.IA, P.IB, P.IC, P.IMIX].map((id) => this.t[t].p[id]); }
+  insSet(t, a) { [[P.IA, a[1]], [P.IB, a[2]], [P.IC, a[3]], [P.IMIX, a[4]], [P.ITYPE, a[0]]].forEach(([id, v]) => { const o = this.t[t].p[id]; if (v === undefined || v === o) return; this.hist.add({ t, id, from: o, to: v }); this.t[t].p[id] = v; this.send(t, id, v); }); }
   // une valeur remise par l'historique, sur n'importe quelle piste
   write(t, id, v) {
     if (t === undefined) { this.g[id] = v; this.link.ask(C.SET, [1, id, ...v14(v)], { key: "g" + (G + id) }).catch(() => {}); return this.emit("changed", { x: G + id }); }

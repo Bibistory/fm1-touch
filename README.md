@@ -14,7 +14,7 @@
 - **Arpège** (Pattern, sur un synthé) : écrit les accords du motif note par note (sens, pas par note, octaves, enchaîné ou tenu). Le calcul est dans l'app (`arpeggio` dans `pat.js`), Skiff ne fait passer que les touches dans son arpégiateur.
 - **FX, Scale, Env et LFO** : même présentation que l'Arp, avec la barre des pages dans l'ordre de SELECT et un interrupteur par page.
 - **Arp** : les deux pages du FM-1, une ligne chacune sous les quatre potards ; le cadre suit SELECT.
-- **Mix** : les pages du bouton GLO. Mixer (volume, pan, reverb, muet et solo des six pistes), puis Delay avec Reverb, et Chorus avec Global (tempo, swing) : à gauche le dessin de la page que SELECT encadre, à droite les quatre potards.
+- **Mix** : les pages du bouton GLO. Mixer (volume, pan, reverb, filtre, muet et solo des six pistes ; le filtre est l'INSERT de Skiff en FILTR, passe-bas à gauche, passe-haut à droite), puis Delay avec Reverb, et Chorus avec Global (tempo, swing) : à gauche le dessin de la page que SELECT encadre, à droite les quatre potards.
 - **Annuler / rétablir** : 50 gestes, au doigt comme aux potards, outils, prises et sons chargés compris. Pas les effets tenus, les coupures ni les listes de Song.
 - **REC et métronome** : dans la barre. À l'arrêt, REC lance le décompte de Skiff (une mesure).
 - **Punch FX** : six pistes, trois effets tenus par piste, effets sur tout le mix. Les réglages d'origine reviennent au lâcher. Un second appui sur Punch FX revient à la page où est le FM-1.
