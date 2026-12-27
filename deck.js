@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Son > Effets et Accords, comme l'écran Arp : une ligne par page du FM-1, une colonne par potard, le cadre sur la page que
 // les potards contrôlent. En haut, toutes les pages dans l'ordre de SELECT, chacune avec son interrupteur. D'après params.c, slicer.c, chord.c, duck.c.
-import { E, EDEST, F, FM, G, LDEST, P, ROUTES, freeRoutes, idsOf, pageName, show } from "./skiff.js";
+import { E, EDEST, F, FM, G, P, ROUTES, freeRoutes, idsOf, pageName, show } from "./skiff.js";
 import { algPic, buildFm } from "./fm.js";
 import { I, RATIOS } from "./fm6.js";
-import { LFO_HZ_X100, TIME_MS_X10 } from "./tables.js";
 const DMODE = G + 27, LANES = ["KICK", "SNARE", "CLAP", "CL HAT", "OP HAT", "TOM", "RIM", "BELL"];
 const SL_PAT = [0x5555, 0xB6DB, 0x5249, 0xB777, 0x6D6D, 0x0F0F, 0x1111, 0x54A5, 0x5333, 0xA929, 0xAAFF, 0xD501, 0xAAAA, 0xAB6B, 0xBB5D, 0x7597];
 // les durées utiles, dans l'ordre du potard (DTIME_ORDER, SLDIV_ORDER) ; les autres restent au potard
@@ -52,7 +51,7 @@ const svg = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="
 // --- le LFO comme il tourne (voice.c lfo_wave, ui_graph.c lfo_view_at) : phase en tours -> -1..1
 const LW = [(p) => Math.sin(p * 2 * Math.PI), (p) => { const x = (p % 1) * 4; return x < 2 ? x - 1 : 3 - x; }, (p) => (p % 1) * 2 - 1, (p) => p % 1 < .5 ? 1 : -1, (p) => { const x = Math.sin((Math.floor(p) + 1) * 78.233) * 43758.5; return (x - Math.floor(x)) * 2 - 1; }];
 const wave = (w, n, a = 40) => { let s = ""; for (let i = 0; i <= 60; i++) s += `${i ? "L" : "M"}${(i / .6).toFixed(1)} ${(50 - LW[w](Math.min(i / 60, .9999) * n) * a).toFixed(1)}`; return s; };
-const WN = ["Sinus", "Triangle", "Scie", "Carré", "Hasard"], amt = {};
+const WN = ["Sinus", "Triangle", "Scie", "Carré", "Hasard"];
 
 // rend frame(page) : déplace le cadre, ou dit non si la page n'est pas sur les deux lignes affichées
 export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, level, env, paint, norm, put, cont, dead, say, flat, pages, cur, open }) {
@@ -67,24 +66,6 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
   const draw = (e, f, ...xs) => { const p = e.querySelector("path"); xs.forEach((x) => tie(x, () => p.setAttribute("d", f()))); };
   const under = (e, note) => { e.insertAdjacentHTML("afterbegin", svg); e.firstChild.classList.add("bg"); if (note) e.append(el("small", "all", "commun aux six pistes")); return e; };
 
-  // LFO : ce qu'il fait sur deux secondes (un tour s'il est plus lent), et ce qu'il bouge. Sans destination, il ne s'entend pas
-  const scope = () => {
-    const Z = el("div", "scope", `<div class="t gr sc0">${svg}<b></b><small></small></div>`), g = Z.firstChild, xs = [9, 10, 11, 12, 117, 118, 119, G, 13, 14, 15, 16]; g.querySelector("svg").insertAdjacentHTML("afterbegin", '<line x1="0" x2="100" y1="50" y2="50"/>'); R.prepend(Z);
-    const f = () => {
-      const sy = v(117), T = sy ? BEATS[txt(117)] * 60 / v(G) : 100 / LFO_HZ_X100[v(9)], win = Math.max(2, T), fade = TIME_MS_X10[v(12)] / 1e4 * (v(12) ? 1 : 0), n = 700; let s = "";
-      for (let i = 0; i <= n; i++) { const t = i / n * win; let y = LW[v(10)](v(118) ? t / T : v(11) / 128 + t / T); if (v(119)) y = (y + 1) / 2; if (fade && t < fade) y *= t / fade; s += `${i ? "L" : "M"}${(i / n * 100).toFixed(2)} ${(50 - y * 42).toFixed(1)}`; }
-      g.querySelector("path").setAttribute("d", s); const off = !LDEST.some(([, x]) => v(x)) && !freeRoutes(dev.t[dev.sel].p, 1).length; g.querySelector("b").textContent = `${WN[v(10)]} · ${sy ? txt(117) : txt(9)}${off ? " · relié à rien" : ""}`; g.classList.toggle("dim", off); g.querySelector("small").textContent = `${win < 10 ? +win.toFixed(1) : Math.round(win)} s`.replace(".", ",");
-      Z.dataset.ms = Math.round(T * 1000);
-    };
-    xs.forEach((x) => tie(x, f));
-    for (const [n, x] of LDEST) {
-      const d = dev.dsc(x), e = el("div", "t dst", `<b>→ ${n}</b><output></output>`), k = dev.sel + ":" + x; Z.append(e); e.setAttribute("role", "button"); e.setAttribute("aria-label", `LFO vers ${n}`);
-      tie(x, () => { const a = v(x), z = -d.min / (d.max - d.min), p = norm(x); e.style.setProperty("--a", Math.min(p, z)); e.style.setProperty("--b", Math.max(p, z)); e.classList.toggle("on1", !!a); e.lastChild.textContent = a ? txt(x) : "OFF"; });
-      drag(e, () => norm(x), (s, dx) => { let y = Math.round(d.min + cl(s + dx) * (d.max - d.min)); set(x, Math.abs(y) < 2 ? 0 : y); }, { up: (m, c) => { if (m || c) return; const o = v(x); if (o) amt[k] = o; set(x, o ? 0 : amt[k] || 32); } }); keys(e, (a, b) => set(x, v(x) + a + b));
-    }
-    const go = el("button", "gomod", "MOD ▶"); go.onclick = () => open(pages.find((q) => q.n === 4)); Z.append(go);
-    const more = freeRoutes(dev.t[dev.sel].p, 1); if (more.length) { const e = el("small", "more1", "+ MOD : " + more.join(", ")); g.append(e); }
-  };
   const shape = (Z, x) => { pick(Z, x, 3, WN); const e = Z.lastChild; e.classList.add("wv"); e.append(el("small", "")); e.querySelectorAll("button").forEach((b, i) => { b.setAttribute("aria-label", WN[i]); b.innerHTML = svg; b.querySelector("path").setAttribute("d", i === 4 ? "M0 60H20V20H40V80H60V35H80V65H100" : wave(i, 1)); }); tie(x, () => { e.lastChild.textContent = WN[v(x)]; }); };
   const goes = (t) => { const p = dev.t[dev.sel].p, l = t === "Env 2" ? freeRoutes(p, 9) : ["volume", ...EDEST.filter(([, i]) => p[i]).map(([n]) => n), ...freeRoutes(p, 2)]; return `${t.toUpperCase()} · ${l.length ? "agit sur " + [...new Set(l)].join(", ") : "reliée à rien, sans effet (LFO, page MOD)"}`; };
   const LS = ["OFF", "1/1", "1/2", "1/4", "1/8", "1/16"];
@@ -157,7 +138,7 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
     if (t === "Gamme") re(T[1], 25); if (t === "Accord") { re(T[0], 82, 25, 26, P.VOICE); re(T[1], 81, 25, 26, P.VOICE); }
     return Z;
   };
-  const edit = pages[0].n === 15, mod = cur.n === 4, i0 = Math.min(pages.indexOf(cur) & ~1, edit ? pages.length - 2 : 99), grp = (q) => q.n < 17 ? "ma" : q.g || "vo", win = fm6 ? pages.filter((q) => grp(q) === grp(cur)) : pages.slice(i0, i0 + 2); let at = cur; const rows = win.map(row), two = pages[0].env || pages[0].t === "LFO"; if (two) { D.classList.add("nobar"); L.hidden = true; } if (mod) routes(); else if (pages[0].t === "LFO") { D.classList.add("lfo"); scope(); const T = rows[0].children; tie(117, () => T[0].classList.toggle("out", !!v(117))); tie(118, () => T[2].classList.toggle("out", !!v(118))); }      // (RATE et PHASE ne servent plus)
+  const edit = pages[0].n === 15, mod = cur.n === 4, i0 = Math.min(pages.indexOf(cur) & ~1, edit ? pages.length - 2 : 99), grp = (q) => q.n < 17 ? "ma" : q.g || "vo", win = fm6 ? pages.filter((q) => grp(q) === grp(cur)) : pages.slice(i0, i0 + 2); let at = cur; const rows = win.map(row), two = pages[0].env || pages[0].t === "LFO"; if (mod) routes(); else if (pages[0].t === "LFO") { const T = rows[0].children; tie(117, () => T[0].classList.toggle("out", !!v(117))); tie(118, () => T[2].classList.toggle("out", !!v(118))); }      // (RATE et PHASE ne servent plus)
   // dernière page seule : la deuxième ligne montre ce que règle le potard PRESETS, ou les notes jouées
   if (fm6 && win[0].n < 19) { R.classList.add("fm", "r" + win.length); fmPic = buildFm(R, { dev, el, drag, paint, g: win[0].g || null, active: () => at, open: (t, same) => { const q = pages.find((p) => p.t === t); if (!same || q !== at) open(q); } }); }
   else if (win.length < 2 && !mod) {
@@ -172,8 +153,8 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
     const T = [["ma", "Macros"], ["to", "Tone"], ["en", "Env"], ["ke", "Keys"], ["al", "Algo"], ["pi", "Pitch"], ["lf", "LFO"], ["vo", "Voix"]]; L.style.setProperty("--n", T.length);
     for (const [k, n] of T) { const w = el("div", "dc one"), a = el("button", "nm", `<b>${n}</b>`); a.qs = pages.filter((q) => grp(q) === k); a.onclick = () => { if (!a.qs.includes(at)) open(a.qs[0]); }; w.append(a); L.append(w); }
   } else L.style.setProperty("--n", pages.length); if (pages.length < 5) L.classList.add("few");
-  if (!two && !fm6) for (const q of pages) {
-    const w = el("div", "dc"), a = el("button", "nm", `<b>${edit ? pageName(q, dev.t[dev.sel].eng) : q.t}</b>${pages.length < 5 && !edit ? "<small></small>" : ""}`), m = el("button", "mu"); a.q = q; a.onclick = () => open(q); w.append(a, m); L.append(w); if (edit) { m.remove(); w.classList.add("one"); continue; }
+  if (!fm6) for (const q of pages) {
+    const w = el("div", "dc"), a = el("button", "nm", `<b>${edit ? pageName(q, dev.t[dev.sel].eng) : q.t}</b>`), m = el("button", "mu"); a.q = q; a.onclick = () => open(q); w.append(a, m); L.append(w); if (edit || two) { m.remove(); w.classList.add("one"); continue; }
     const t = dev.sel, s = SW[q.t];
     if (s) {
       const [x, def] = s, key = t + ":" + x; m.setAttribute("aria-label", `${q.t} : couper ou remettre`);
@@ -184,7 +165,6 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
       m.onclick = () => { const o = SENDS.map(v); if (o.some(Boolean)) { dry[t] = o; SENDS.forEach((x) => set(x, 0)); } else if (dry[t]) SENDS.forEach((x, i) => set(x, dry[t][i])); else say("Rien à remettre : monte d'abord un effet."); };
       const f = () => { const n = SENDS.filter((x) => dev.val(x)).length; m.textContent = n ? n + " / 4" : "OFF"; w.classList.toggle("off", !n); }; SENDS.forEach((x) => tie(x, f));
     }
-    if (pages.length < 5) { const f = () => { a.lastChild.textContent = q.ids.filter((x) => x !== null).map((x) => x === 25 ? NOTE[dev.val(x)] : txt(x)).join(" · "); }; q.ids.forEach((x) => x !== null && tie(x, f)); }
   }
   const frame = (q) => { if (!win.includes(q)) return false; if (q !== at) D.querySelector(".over")?.remove(); at = q; rows.forEach((r, i) => r.classList.toggle("act", win[i] === q)); L.querySelectorAll(".nm").forEach((b) => b.setAttribute("aria-pressed", b.qs ? b.qs.includes(q) : b.q === q)); fmPic(); return true; };
   frame(cur); return frame;

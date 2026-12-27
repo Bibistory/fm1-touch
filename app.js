@@ -12,7 +12,7 @@ const LAUNCH = ["boucle", "mesure", "temps", "direct"];
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-const APP = 24; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
+const APP = 25; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
 
 // --- branchement
 async function connect(isDemo) {
@@ -54,7 +54,7 @@ function drag(e, get, set, opt = {}) {
     e.addEventListener("pointermove", mv); e.addEventListener("pointerup", up); e.addEventListener("pointercancel", up);
   });
 }
-const hot = (a) => a.forEach((i) => { for (const k of [[...document.querySelectorAll("main:not([hidden]) .apg.act [data-k]")].find((e) => (e.dataset.k || "").split(" ").includes(String(i)))]) if (k) { k.classList.add("on"); clearTimeout(k.t); k.t = setTimeout(() => k.classList.remove("on"), 500); } });
+const hot = (a) => a.forEach((i) => { for (const k of [[...document.querySelectorAll("main:not([hidden]) :is(.apg.act,.kn4) [data-k]")].find((e) => (e.dataset.k || "").split(" ").includes(String(i)))]) if (k) { k.classList.add("on"); clearTimeout(k.t); k.t = setTimeout(() => k.classList.remove("on"), 500); } });
 function keys(e, step) { e.tabIndex = 0; e.addEventListener("keydown", (ev) => { const d = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] }[ev.key]; if (d) { ev.preventDefault(); step(...d); } }); }
 const norm = (x) => { const d = dev.dsc(x); return (dev.val(x) - d.min) / (d.max - d.min); };
 const put = (x, n) => { const d = dev.dsc(x); dev.set(x, d.min + cl(n) * (d.max - d.min)); paint.get(x)?.(); };
@@ -126,15 +126,15 @@ const vw = () => { const d = DECK(fam()), t = d && cur().t; $("vw").hidden = vie
 let deck = null;                             // l'écran à deux lignes affiché : { key, frame }
 const DECK = (f) => !!f;
 const snd = { open: null }; let sndSync = () => {}, homeOff = () => {};             // la liste des sons ouverte
-// la colonne Home, FX, Scale… reste visible partout ; rien n'y est allumé dans Séq, Arp, Punch FX et Mix
-const lit = () => { [...NAV.children].forEach((b, i) => { b.setAttribute("aria-pressed", view === "son" && i === zone); b.disabled = !!ZONES[i][1] && !!dev && !vis(ZONES[i][1], dev.eng).length; }); };
+// la colonne FX, Scale… reste visible partout, Home est en haut ; rien n'y est allumé dans Séq, Arp, Punch FX et Mix
+const lit = () => { [...NAV.children].forEach((b, i) => { b.setAttribute("aria-pressed", view === "son" && i + 1 === zone); b.disabled = !!dev && !vis(ZONES[i + 1][1], dev.eng).length; }); $("m0").setAttribute("aria-pressed", view === "son" && !zone); };
 const dock = () => { for (const e of [NAV, $("snd")]) e.style.setProperty("--c", COL[dev?.sel || 0]); lit(); };
 const fam = () => ZONES[zone][1], pages = () => vis(fam(), dev.eng), cur = () => pages()[Math.min(sub[fam()] || 0, pages().length - 1)];
 function page(same) {
   if (same && deck && DECK(fam()) && deck.key === fam() && deck.frame(cur())) { sndSync(); return vw(); }
   deck = null; homeOff(); homeOff = () => {};
   const p = $("pg"), z = ZONES[zone]; paint = new Map(); $("son").style.setProperty("--c", COL[dev.sel]); p.innerHTML = '<div id="tabs"></div>';
-  p.classList.toggle("ess", !z[1]); $("lq").hidden = !!z[1]; mixPaint = () => {}; lit();
+  p.classList.toggle("ess", !z[1]); mixPaint = () => {}; lit();
   if (z[1] && !pages().length) { zone = 0; return page(); }
   const dk = DECK(z[1]); p.classList.toggle("dk", dk); $("son").classList.toggle("dk", dk);
   if (dk) { const f = z[1]; deck = { key: f, frame: buildDeck(p, { dev, el, drag, keys, pad, pick, long, times, level, env, paint, norm, put, cont, dead, say, flat: (t) => flats[t], pages: pages(), cur: cur(), open: (q) => { sub[f] = pages().indexOf(q); page(true); open(); } }) }; sndSync(); return vw(); }
@@ -150,7 +150,8 @@ function follow({ fam: f, page: q }) {
   if (f === "SEQ") { const i = FAM.SEQ.pages.indexOf(q); if (view === "seq") return seqUI.show(i); setTab(i); return mode("seq"); } if (f === "ARP") { if (view !== "arp") mode("arp"); else arpFrame(FAM.ARP.pages.indexOf(q)); return; }
   const z = ZONES.findIndex((x) => x[1] === f); if (z < 0) return; zone = z; snd.open = null; if (f) sub[f] = Math.max(0, vis(f, dev.eng).indexOf(q)); if (view === "son") page(true); else mode("son"); }
 function tabs() { recs(); spk(); [...$("tr").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === dev.sel); b.classList.toggle("off", dev.mute[i]); const g = dev.t[i].eng; if (b.g !== g) { b.g = g; b.innerHTML = `${icon(g)}<b>${i + 1}</b>`; b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.engines[g]}`); } }); }
-NAV.innerHTML = ZONES.map((z) => `<button><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${z[2]}"/></svg>${z[0]}</button>`).join(""); [...NAV.children].forEach((b, i) => { b.onclick = () => { zone = i; snd.open = null; if (view !== "son") return mode("son"); page(); open(); }; });
+const goZone = (i) => { zone = i; snd.open = null; if (view !== "son") return mode("son"); page(); open(); }; $("m0").onclick = () => goZone(0);
+NAV.innerHTML = ZONES.slice(1).map((z) => `<button><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${z[2]}"/></svg>${z[0]}</button>`).join(""); [...NAV.children].forEach((b, i) => { b.onclick = () => goZone(i + 1); });
 // la colonne des haut-parleurs, au même endroit partout : allumé, la piste joue ; barré, elle est coupée. En mode « Effacer » de Séq, elle vide la piste
 $("sp").innerHTML = COL.map((c) => `<button style="--c:${c}"></button>`).join(""); [...$("sp").children].forEach((b, i) => { const f = () => { if (dev && !(view === "seq" && seqUI?.wipe(i))) dev.toggle(i).catch(() => {}); }; b.onpointerdown = f; b.onclick = (e) => { if (!e.detail) f(); }; });
 function spk() { if (!dev) return; const w = view === "seq" && seqUI?.wiping(); [...$("sp").children].forEach((b, i) => { const m = !!dev.mute[i], k = w ? "bin" : m ? "off" : "on"; if (b.k !== k) { b.k = k; b.innerHTML = ico(k); } b.classList.toggle("off", m && !w); b.classList.toggle("wait", !!dev.staged[i]); b.classList.toggle("er", !!w); b.setAttribute("aria-pressed", !m); b.setAttribute("aria-label", w ? `Effacer la piste ${i + 1}` : `Piste ${i + 1} : ${m ? "coupée" : "joue"}`); }); }
@@ -289,7 +290,7 @@ function mode(v) {
   offAll(); homeOff(); homeOff = offAll = mixPaint = () => {}; if (view !== "jeu") before = view; view = v; const son = v === "son";
   $("app").classList.toggle("spk", son || v === "seq" || v === "arp");
   for (const [b, k] of [[null, "son"], ["m2", "seq"], ["m4", "arp"], ["m1", "jeu"], ["m3", "mix"]]) { if (b) $(b).setAttribute("aria-pressed", k === v); $(k).hidden = k !== v; } lit(); snd.open = null;
-  if (!son) $("vw").hidden = true; $("lq").hidden = v === "arp" || son && zone > 0;
+  if (!son) $("vw").hidden = true;
   if (!dev) return; dev.wantFollow = true; dev.setFollow(true); if (v !== "seq") dev.stepsOn = null;
   build(); tabs(); if (son) open(); if (v === "mix") { if (dev.loc?.fam === "GLO") mixFrame(FAM.GLO.pages.indexOf(dev.loc.page)); dev.go("GLO", FAM.GLO.pages[mixAt]); } if (v === "arp") dev.go("ARP", dev.loc?.fam === "ARP" ? dev.loc.page : FAM.ARP.pages[0]);
   if (v === "jeu" || v === "mix" || v === "arp") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); mixPaint(); })().catch(() => {}); else if (!son) dev.readPerform().catch(() => {});

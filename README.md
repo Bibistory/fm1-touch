@@ -2,15 +2,15 @@
 
 Écran tactile pour le synthé M-VAVE FM-1 sous firmware Skiff 2.7 ou plus. Téléphone en paysage, Chrome sur Android, USB-C.
 
-- **Barre du haut** : Séq, Arp et Mix ; annuler, rétablir, lecture, REC, métronome ; le moteur et le preset de la piste (toucher ouvre les types à gauche et leurs presets à droite) ; puis Punch FX à part.
-- **Colonnes de gauche, les six pistes puis Home, FX, Scale, Env, LFO, Engine** : au même endroit sur tous les écrans, face aux lignes des pistes, dans l'ordre des boutons du FM-1.
-- **Home** : le récap des six pistes avec volume, muet, solo et Reset (ce qui a changé sur la piste, à enlever un par un, ou d'un coup : le son, tous les réglages, ou tout avec les notes ; une seule annulation ramène tout). Les quatre réglages des potards 1 à 4 sont au-dessus.
+- **Barre du haut** : Home, Arp, Séq et Mix ; annuler, rétablir, lecture, REC, métronome ; le moteur et le preset de la piste (toucher ouvre les types à gauche et leurs presets à droite) ; puis Punch FX à part.
+- **Colonnes de gauche** : au même endroit sur tous les écrans. Un rail FX, Scale, Env, LFO, Engine, puis les six pistes, puis leur haut-parleur (absent de Mix et Punch FX). La ligne des sous-menus commence au bord du bloc central.
+- **Home** : le récap des six pistes avec volume, solo et Reset (ce qui a changé sur la piste, à enlever un par un, ou d'un coup : le son, tous les réglages, ou tout avec les notes ; une seule annulation ramène tout). Les quatre réglages des potards 1 à 4 sont au-dessus.
 - **Une couleur par potard**, la même sur toutes les pages : 1 violet, 2 rose, 3 jaune, 4 orange (`--k1` à `--k4` dans `style.css`). Les pistes ont des couleurs froides, le bouton d'effacement et REC restent rouges.
 - **Suivi des pages** : l'app compte les crans de SELECT, puis vérifie chaque seconde la page exacte avec l'empreinte que Skiff 2.8 envoie avec son miroir d'écran (`check` dans `device.js`).
 - **Engine** : les pages du bouton EDIT, dont Voix, et les voies des batteries. Sur FM6, OPERATOR et ALL OPS sont là en entier : schéma de l'algorithme, six opérateurs à toucher (PRESETS sur le FM-1), courbes calculées comme le moteur les joue, et une ligne encadrée par fenêtre de SELECT. SOUND, SLICES et SAMPLES sont suivies, mais leurs valeurs se lisent sur le FM-1.
 - **Env et LFO** : deux pages à la fois. Les deux courbes d'enveloppe ; la forme du LFO sur deux secondes et ses destinations.
 - **Séq** : les cinq pages du bouton SEQ, dans l'ordre du FM-1. Notes (toutes les voies d'une batterie, ou les notes d'un synthé, sur 16 pas, avec les quatre réglages des potards ; taper pose ou retire, glisser déplace ; un motif long se lit par pages de 16 pas, une carte montre leurs notes et « Suivre » les tourne en lecture ; les accords sont nommés, un synthé montre tous ses demi-tons (tirer de haut en bas défile, « Zoom » agrandit les lignes) ; « 6 pistes » montre tout le monde), Feel (chance, condition, ratchet, nudge, type ; même écran que Notes, le cadre clair change de ligne avec SELECT), Pattern (longueur, division, swing, gate, sens, outils), Auto (automation), Song (l'ordre des motifs et les scènes).
-- **FX et Scale** : même présentation que l'Arp, avec la barre des pages dans l'ordre de SELECT et un interrupteur par page.
+- **FX, Scale, Env et LFO** : même présentation que l'Arp, avec la barre des pages dans l'ordre de SELECT et un interrupteur par page.
 - **Arp** : les deux pages du FM-1, une ligne chacune sous les quatre potards ; le cadre suit SELECT.
 - **Mix** : les pages du bouton GLO. Mixer (volume, pan, reverb, muet et solo des six pistes), puis Delay avec Reverb, et Chorus avec Global (tempo, swing) : à gauche le dessin de la page que SELECT encadre, à droite les quatre potards.
 - **Annuler / rétablir** : 50 gestes, au doigt comme aux potards, outils, prises et sons chargés compris. Pas les effets tenus, les coupures ni les listes de Song.

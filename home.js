@@ -39,7 +39,7 @@ export function buildHome(p, { dev, el, COL, drag, keys, level, pick, paint, con
   let rq = 0; const soon = () => { rq ||= requestAnimationFrame(() => { rq = 0; rows.forEach((_, i) => draw(i)); }); };
   on("step", soon); on("head", head);
 
-  const Z = el("section", "apg act kn4"); Z.setAttribute("aria-label", "Potards 1 à 4 du FM-1"); p.append(Z);
+  const Z = el("section", "apg kn4"); Z.setAttribute("aria-label", "Potards 1 à 4 du FM-1"); p.append(Z);
   dev.eng.home.forEach((x, k) => {
     const d = dev.dsc(x); if (dead(x)) Z.append(el("div", "t nil")); else if (!cont(x) && d.names.length > 1 && d.names.length <= 4) pick(Z, x, d.names.length); else level(Z, x, []);
     const e = Z.lastChild; e.dataset.k = k; e.querySelector("b")?.insertAdjacentHTML("afterbegin", `<i>${k + 1}</i>`);
