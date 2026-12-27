@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// L'écran Séq. À gauche, toujours les six pistes : toucher le nom ouvre la piste, toucher « Joue » la coupe ou la relance.
-// À droite : les pas de toutes les pistes, ou les notes de la piste ouverte. Le doigt pose et retire, en glissant aussi.
+// L'écran Séq : les cinq pages du bouton SEQ, dans l'ordre du FM-1. À gauche, toujours les six pistes.
+// Notes : la piste choisie en grille, toutes les voies d'une batterie ou les notes d'un synthé, sous ses quatre réglages.
+// Un tap pose ou retire, un glissé déplace une note ; « 6 pistes » montre les pas de tout le monde.
 import { FAM, P, icon } from "./skiff.js";
-import { buildPat } from "./pat.js";
+import { buildPat, mem, moveNotes, notesOf } from "./pat.js";
 const LANES = ["KICK", "SNARE", "CLAP", "CL HAT", "OP HAT", "TOM", "RIM", "BELL"], LNOTE = [36, 38, 39, 42, 46, 45, 37, 56];
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const SCALES = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 9, 10], [0, 2, 4, 5, 7, 9, 10], [0, 2, 4, 7, 9], [0, 3, 5, 7, 10], [0, 2, 3, 5, 7, 8, 11],
@@ -10,24 +11,24 @@ const SCALES = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 
 const lane = (n) => { const i = LNOTE.indexOf(n); return i >= 0 ? i : n === 35 ? 0 : n === 40 ? 1 : n === 44 ? 3 : [41, 43, 47, 48, 50].includes(n) ? 5 : 7; };
 const hits = (s) => s.time ? 0 : s.notes.reduce((m, n) => m | 1 << lane(n), s.hit), name = (n) => NAMES[n % 12] + (Math.floor(n / 12) - 1);
 const REST = { notes: [], time: 2, flags: 0, vel: 100, hit: 0, acc: 0, more: [100, 1, 0, 0, 32, 0] };
-const TABS = ["Pas", "Notes", "Motif", "Auto", "Morceau"];
-let wipe = false, tab = 0, pg = 0, zoom = null, top = null; const gone = new Map(), lastLane = {};
+const TABS = FAM.SEQ.pages.map((q) => q.t);
+let wipe = false, tab = 0, six = false, zoom = null, top = null, topT = -1; const gone = new Map(), lastLane = {};
 
-// i : la page de SEQ sur le FM-1. NOTES et FEEL sont les deux lignes de Notes
-export const setTab = (i) => { tab = Math.max(1, i); };
+// i : la page de SEQ sur le FM-1
+export const setTab = (i) => { tab = Math.max(0, i); };
 
 export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, level }) {
   const root = document.getElementById("seq"), drum = (t) => dev.t[t].eng === 10 || dev.t[t].eng === 14, len = (t) => dev.t[t].p[P.SLEN];
   const on = (s) => !!s && s.time !== 2 && (s.time === 1 || s.notes.length > 0 || s.hit > 0);
   root.innerHTML = ""; const bar = el("div", "bar2"), tb = el("div", "tabs"), head = el("div"), side = el("div", "side"), body = el("div", "body"), foot = el("div", "foot"); let grid = el("div", "grid"), pat = null; head.id = "sq"; bar.append(tb, head);
   root.append(bar, side, body, foot); foot.hidden = true;
-  TABS.forEach((n, i) => { const b = el("button", "", n); b.onclick = () => { tab = i; if (i && i < 4 && zoom !== null && zoom !== dev.sel) return dev.select(zoom).catch(() => {}); draw(); }; tb.append(b); });
+  TABS.forEach((n, i) => { const b = el("button", "", `<i>${i + 1}</i>${n}`); b.onclick = () => { if (!i && !tab) six = false; tab = i; draw(); }; tb.append(b); });
   let cells = [], rows = [], geo = "";
   // au contact du doigt, sans attendre qu'il se lève ; le clic ne sert qu'au clavier
   const press = (b, f) => { b.onpointerdown = f; b.onclick = (ev) => { if (!ev.detail) f(); }; };
   const labs = dev.t.map((t, i) => {
     const r = el("div", "lab"); r.style.setProperty("--c", col[i]); const b = el("button", "", `${icon(t.eng)}<b>${i + 1}</b>`), m = el("button", "mu"); b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.engines[t.eng]}`);
-    press(b, () => { if (tab) { if (tab < 4 && dev.sel !== i) dev.select(i).catch(() => {}); return; } zoom = zoom === i ? null : i; top = null; if (zoom !== null && dev.sel !== i) dev.select(i).catch(() => {}); draw(); });
+    press(b, () => { if (tab === 4) return; const o = six && !tab; if (o) six = false; if (dev.sel !== i) dev.select(i).catch(() => {}); else if (o) draw(); });
     press(m, () => wipe && !tab ? erase([i]) : dev.toggle(i).catch(() => {})); r.append(b, m); side.append(r); return [r, b, m];
   });
   // les lignes d'une piste mélodique : sa gamme, plus les notes déjà posées hors gamme
@@ -48,32 +49,46 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
     const w = r ? `${r.l !== undefined ? LANES[r.l] : name(r.note)}, piste ${r.t + 1}` : ts.length > 1 ? "Toutes les pistes" : `Piste ${ts[0] + 1}`; say(n ? `${w} : effacé. La flèche annuler le ramène.` : `${w} : déjà vide.`);
   }
   function draw() {
-    pat?.off(); pat = null; [...tb.children].forEach((b, i) => b.setAttribute("aria-pressed", i === tab)); foot.hidden = true; body.innerHTML = ""; root.classList.toggle("song", tab === 4);
-    if (tab) {
-      dev.stepsOn = null; cells = []; rows = []; if (tab < 4) zoom = dev.sel; if (tab > 1 || !dev.onStep()) dev.go("SEQ", FAM.SEQ.pages[tab > 1 ? tab : 0]); const area = el("div"); body.append(area);
-      pat = buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pick, times, level, col, scales: SCALES, lanes: LANES, name, hits, drum }); geo = key(); return mix();
-    }
-    if (dev.onStep()) dev.go(null, null);                       // Pas : le clavier du FM-1 rejoue la piste au lieu d'écrire dans le motif
-    body.append(grid);
-    const n = Math.max(1, Math.ceil(Math.max(...(zoom === null ? dev.t.map((_, i) => len(i)) : [len(zoom)])) / 16)); pg = Math.min(pg, n - 1); dev.watchSteps([pg * 16, pg * 16 + 16], zoom ?? 0);
+    pat?.off(); pat = null; [...tb.children].forEach((b, i) => b.setAttribute("aria-pressed", i === tab)); foot.hidden = true; body.innerHTML = ""; body.className = "body"; root.classList.toggle("song", tab === 4);
+    const q = FAM.SEQ.pages[tab]; if (dev.loc?.page !== q) dev.go("SEQ", q); if (topT !== dev.sel) { topT = dev.sel; top = null; }
+    const o = { foot, head, el, say, drag, fader, pick, times, level, col, scales: SCALES, lanes: LANES, name, hits, drum }; zoom = six ? null : dev.sel;
+    if (tab) { dev.stepsOn = null; cells = []; rows = []; zoom = dev.sel; const area = el("div"); body.append(area); pat = buildPat(dev, tab, { area, ...o }); geo = key(); return mix(); }
+    const n = Math.max(1, Math.ceil(Math.max(...(zoom === null ? dev.t.map((_, i) => len(i)) : [len(zoom)])) / 16)); mem.pg = Math.min(mem.pg, n - 1);
+    body.className = "body" + (zoom === null ? "" : " roll"); const area = el("div"), nums = el("div", "nums"); if (zoom !== null) body.append(area, nums); body.append(grid);
+    dev.watchSteps(zoom === null ? [mem.pg * 16, mem.pg * 16 + 16] : [0, len(zoom)], zoom ?? 0);
+    if (zoom !== null) { if (mem.sel.some((i) => i >= len(zoom))) mem.sel = [0, 0]; pat = buildPat(dev, 0, { area, ...o, foot: el("div"), head: el("div"), grid: { page: draw, marks } }); strip(nums); }
     head.innerHTML = ""; const btn = (h, f, a) => { const b = el("button", "", h); b.onclick = f; if (a !== undefined) b.setAttribute("aria-pressed", a); head.append(b); return b; };
-    if (zoom !== null) btn("Toutes", () => { zoom = null; draw(); });
-    if (n > 1) for (let i = 0; i < n; i++) btn(`${i * 16 + 1}`, () => { pg = i; draw(); }, i === pg).setAttribute("aria-label", `Pas ${i * 16 + 1} à ${i * 16 + 16}`);
-    if (zoom !== null && !drum(zoom)) for (const [h, d, a] of [["▲", 1, "Notes plus aiguës"], ["▼", -1, "Notes plus graves"]]) btn(h, () => { const { all, i } = noteRows(zoom); top = all[Math.max(7, Math.min(all.length - 1, i + d * 4))]; draw(); }).setAttribute("aria-label", a);
+    btn("6 pistes", () => { six = !six; draw(); }, six);
+    if (n > 1) for (let i = 0; i < n; i++) btn(`${i * 16 + 1}`, () => { mem.pg = i; if (zoom !== null) { mem.sel = [i * 16, i * 16]; dev.cursorTo(i * 16); } draw(); }, i === mem.pg).setAttribute("aria-label", `Pas ${i * 16 + 1} à ${i * 16 + 16}`);
+    if (zoom !== null && !drum(zoom)) for (const [h, d, a] of [["▲", 1, "Notes plus aiguës"], ["▼", -1, "Notes plus graves"]]) btn(h, () => { const { all, i } = noteRows(zoom); top = all[Math.max(7, Math.min(all.length - 1, i + d * 4))]; draw(); }).dataset.d = d, head.lastChild.setAttribute("aria-label", a);
     if (wipe) btn("Tout effacer", () => erase([0, 1, 2, 3, 4, 5])).className = "er"; btn(wipe ? "Fini" : "Effacer", () => { wipe = !wipe; draw(); }, wipe);
     rows = zoom === null ? dev.t.map((_, t) => ({ t })) : drum(zoom) ? LANES.map((_, l) => ({ t: zoom, l })) : noteRows(zoom).rows.map((note) => ({ t: zoom, note }));
     grid.className = "grid" + (zoom === null ? "" : " zoom"); grid.style.gridTemplateRows = `repeat(${rows.length},minmax(0,1fr))`; grid.innerHTML = ""; cells = [];
     rows.forEach((r, y) => {
-      if (zoom !== null) { const e = el("div", "nm", r.l !== undefined ? LANES[r.l] : name(r.note)); e.style.setProperty("--c", col[r.t]); if (wipe) { e.classList.add("er"); e.setAttribute("role", "button"); e.setAttribute("aria-label", `Effacer ${e.textContent}`); e.textContent = "✕ " + e.textContent; e.onpointerdown = (ev) => { ev.stopPropagation(); erase([r.t], r); }; } grid.append(e); }
+      if (zoom !== null) { const e = el("div", "nm", r.l !== undefined ? LANES[r.l] : name(r.note)); e.style.setProperty("--c", col[r.t]); if (wipe) { e.classList.add("er"); e.setAttribute("role", "button"); e.setAttribute("aria-label", `Effacer ${e.textContent}`); e.textContent = "✕ " + e.textContent; e.onpointerdown = (ev) => { ev.stopPropagation(); erase([r.t], r); }; } else if (r.l !== undefined) { e.dataset.l = r.l; e.setAttribute("role", "button"); e.onpointerdown = (ev) => { ev.stopPropagation(); dev.pickTo("glane", r.l); }; } else e.classList.toggle("rt", (r.note - dev.t[r.t].p[P.ROOT] + 144) % 12 === 0); grid.append(e); }
       cells.push(Array.from({ length: 16 }, (_, x) => { const e = el("button", "c" + (x >> 2 & 1 ? " alt" : "")); e.dataset.x = x; e.dataset.y = y; e.style.setProperty("--c", col[r.t]); e.onclick = (ev) => { if (!ev.detail) put(y, x, !lit(y, x)); }; grid.append(e); return e; }));
     });
-    geo = key(); rows.forEach((_, y) => { for (let x = 0; x < 16; x++) paint(y, x); }); heads(); mix();
+    geo = key(); all(); heads(); marks(); mix();
+  }
+  // les notes d'un synthé, liaisons dépliées : une note longue se voit sur tous ses pas
+  let W = null, rf = 0; const roll = () => zoom !== null && !tab && !drum(zoom), all = () => { W = roll() ? notesOf(Array.from({ length: len(zoom) }, (_, i) => dev.steps[zoom][i] || REST), len(zoom)) : null; rows.forEach((_, y) => { for (let x = 0; x < 16; x++) paint(y, x); }); more(); };
+  // ▲ ou ▼ allumé : des notes de cette page sont hors de vue
+  function more() { if (!W) return; const v = rows.map((q) => q.note), ns = W.slice(mem.pg * 16, mem.pg * 16 + 16).flatMap((w) => [...w.ns.keys()]); head.querySelector("[data-d='1']")?.classList.toggle("mo", ns.some((n) => n > v[0])); head.querySelector("[data-d='-1']")?.classList.toggle("mo", ns.some((n) => n < v.at(-1))); }
+  // les numéros de pas : toucher choisit le pas que règlent les potards, glisser en choisit plusieurs
+  let numb = []; function strip(N) {
+    numb = Array.from({ length: 16 }, (_, x) => { const e = el("span", "", String(mem.pg * 16 + x + 1)); N.append(e); return e; }); let id = null;
+    const at = (ev) => { const b = numb[0].getBoundingClientRect(), e = numb[15].getBoundingClientRect(); return Math.min(len(zoom) - 1, mem.pg * 16 + Math.max(0, Math.min(15, Math.floor((ev.clientX - b.left) / (e.right - b.left) * 16)))); };
+    N.onpointerdown = (ev) => { if (id !== null) return; id = ev.pointerId; N.setPointerCapture(id); mem.sel = [at(ev), at(ev)]; pat?.mix(); marks(); }; N.onpointermove = (ev) => { if (ev.pointerId === id) { mem.sel[1] = at(ev); pat?.mix(); marks(); } }; N.onpointerup = N.onpointercancel = (ev) => { if (ev.pointerId === id) { id = null; dev.cursorTo(mem.sel[1]); } };
+  }
+  function marks() {
+    if (tab || zoom === null) return; const a = Math.min(...mem.sel), b = Math.max(...mem.sel), s = (x) => { const i = mem.pg * 16 + x; return i >= a && i <= b; }; numb.forEach((e, x) => { e.classList.toggle("sel", s(x)); e.classList.toggle("h", dev.head[zoom] === mem.pg * 16 + x); }); cells.forEach((l) => l.forEach((e, x) => e.classList.toggle("sc", s(x))));
+    if (drum(zoom)) grid.querySelectorAll(".nm").forEach((e) => { e.setAttribute("aria-pressed", +e.dataset.l === dev.glane); });
   }
   const key = () => dev.t.map((t, i) => [t.eng, len(i), t.p[P.ROOT], t.p[P.SCALE]]).join();
-  const at = (y, x) => dev.steps[rows[y].t][pg * 16 + x];
-  function lit(y, x) { const r = rows[y], s = at(y, x); if (r.l !== undefined) return !!s && !!(hits(s) >> r.l & 1); if (r.note !== undefined) return !!s && !s.time && s.notes.includes(r.note); return on(s); }
+  const at = (y, x) => dev.steps[rows[y].t][mem.pg * 16 + x];
+  function lit(y, x) { const r = rows[y], s = at(y, x); if (r.l !== undefined) return !!s && !!(hits(s) >> r.l & 1); if (r.note !== undefined) return !!W?.[mem.pg * 16 + x]?.ns.has(r.note); return on(s); }
   function paint(y, x) {
-    const e = cells[y]?.[x]; if (!e) return; const r = rows[y], s = at(y, x), o = lit(y, x), i = pg * 16 + x; e.classList.toggle("on", o); e.classList.toggle("tie", o && s.time === 1); e.classList.toggle("no", i >= len(r.t));
+    const e = cells[y]?.[x]; if (!e) return; const r = rows[y], s = at(y, x), o = lit(y, x), i = mem.pg * 16 + x; e.classList.toggle("on", o); e.classList.toggle("tie", o && (r.note !== undefined ? W[i].ns.get(r.note) === true : s.time === 1)); if (r.l !== undefined) e.classList.toggle("ac", o && !!((s.flags & 1 ? 255 : s.acc) >> r.l & 1)); e.classList.toggle("no", i >= len(r.t));
     e.textContent = zoom !== null || !o || s.time === 1 ? "" : drum(r.t) ? "•".repeat(Math.min(3, LANES.filter((_, l) => hits(s) >> l & 1).length)) : name(s.notes[0] ?? LNOTE[31 - Math.clz32(s.hit & -s.hit)]) + (s.notes.length > 1 ? "+" : "");
     e.setAttribute("aria-pressed", o); e.setAttribute("aria-label", `Piste ${r.t + 1}, ${r.l !== undefined ? LANES[r.l] + ", " : r.note !== undefined ? name(r.note) + ", " : ""}pas ${i + 1}`);
   }
@@ -85,14 +100,13 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
     return { ...REST, time: 0, notes: [48 + dev.t[t].p[P.ROOT]] };
   }
   function put(y, x, v) {
-    const r = rows[y], t = r.t, i = pg * 16 + x, s = at(y, x); if (i >= len(t)) return;
+    const r = rows[y], t = r.t, i = mem.pg * 16 + x, s = at(y, x); if (i >= len(t)) return;
     if (!s) { const p0 = pg, z0 = zoom; dev.readStep(t, i).then(() => { if (pg === p0 && zoom === z0 && at(y, x)) put(y, x, v); }, () => {}); return; }      // pas encore lu : lire, puis poser
     if (lit(y, x) === v) return;
     if (r.l === undefined && r.note === undefined) { if (!v) gone.set(t * 64 + i, { eng: dev.t[t].eng, s: { ...s } }); return dev.putStep(t, i, v ? fresh(t, i) : REST); }
+    if (r.note !== undefined) { const g = shot(t); if (g) note(g, i, r.note, v ? 1 : 0); return; }
     const b = s.time ? { ...REST, time: 0, vel: s.vel || 100 } : { ...s, notes: [...s.notes], more: [...s.more] };
     if (r.l !== undefined) { lastLane[t] = r.l; if (v) b.hit |= 1 << r.l; else { b.hit &= ~(1 << r.l); b.acc &= b.hit; b.notes = b.notes.filter((n) => lane(n) !== r.l); } }
-    else if (v) { if (dev.t[t].p[P.VOICE]) b.notes = [r.note]; else if (b.notes.length > 3) return say("Quatre notes au plus sur un pas."); else b.notes.push(r.note); if (b.more.length > 5) b.more[5] = 0; }
-    else { b.notes = b.notes.filter((n) => n !== r.note); if (b.more.length > 5) b.more[5] = 0; }
     dev.putStep(t, i, b.notes.length || b.hit ? b : REST);
   }
   // un doigt = un geste : poser ou retirer, selon la première case. Dans la vue d'ensemble il reste sur sa piste
@@ -100,22 +114,68 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
     const c = cells[y0 ?? 0]; if (!c) return null; const g = grid.getBoundingClientRect(), f = c[0].getBoundingClientRect(), x = Math.floor((ev.clientX - f.left) / (g.right - f.left) * 16), y = y0 ?? Math.floor((ev.clientY - g.top) / g.height * rows.length);
     return x < 0 || x > 15 || y < 0 || y >= rows.length ? null : [y, x];
   };
-  grid.onpointerdown = (ev) => { const p = find(ev); if (!p) return; grid.setPointerCapture(ev.pointerId); if (pg * 16 + p[1] >= len(rows[p[0]].t)) return say(`Cette piste s'arrête au pas ${len(rows[p[0]].t)}.`); const v = !lit(...p); fing.set(ev.pointerId, { v, y: zoom === null ? p[0] : null, l: p }); put(...p, v); };
-  grid.onpointermove = (ev) => { const f = fing.get(ev.pointerId); if (!f) return; const p = find(ev, f.y ?? undefined); if (!p || (p[0] === f.l[0] && p[1] === f.l[1])) return; const [y, x] = f.l, n = Math.abs(p[1] - x) || 1; for (let k = 1; k <= n; k++) put(Math.round(y + (p[0] - y) * k / n), Math.round(x + (p[1] - x) * k / n), f.v); f.l = p; };
-  grid.onpointerup = grid.onpointercancel = (ev) => fing.delete(ev.pointerId);
+  // --- la grille d'une piste : tout se calcule depuis l'état d'avant le geste
+  const shot = (t) => { const l = dev.steps[t].slice(0, len(t)); for (let i = 0; i < len(t); i++) if (!l[i]) { say("Lecture du motif en cours…"); return null; } return l; };
+  const write = (t, l) => l.forEach((s, i) => { if (s !== dev.steps[t][i] && JSON.stringify([s.notes, s.time, s.flags, s.vel, s.hit, s.acc, s.more]) !== JSON.stringify([dev.steps[t][i].notes, dev.steps[t][i].time, dev.steps[t][i].flags, dev.steps[t][i].vel, dev.steps[t][i].hit, dev.steps[t][i].acc, dev.steps[t][i].more])) dev.putStep(t, i, s); });
+  const begin = (W, i, n) => { while (i > 0 && W[i].ns.get(n) === true) i--; return i; }, stay = (i, n, l) => [i, n, l];
+  // pose une note de m pas, ou l'ôte (m = 0). Une piste mono n'en garde qu'une par pas
+  function note(g, i, n, m) {
+    const t = zoom, w = notesOf(g, g.length), mono = !!dev.t[t].p[P.VOICE]; let l;
+    if (!m) { const i0 = begin(w, i, n); l = moveNotes(g, g.length, [i0], (a, k, d) => k === n ? null : stay(a, k, d)); }
+    else {
+      if (mono) { for (let k = 1; k < m; k++) if (i + k >= g.length || [...w[i + k].ns.values()].some((x) => !x)) { m = k; break; } const from = [...new Set([...w[i].ns.keys()].map((k) => begin(w, i, k)))]; g = moveNotes(g, g.length, from, (a, k, d) => a === i ? null : [a, k, Math.min(d, i - a)]); }
+      else if (w[i].ns.size > 3) { say("Quatre notes au plus sur un pas."); return false; }
+      l = moveNotes(g, g.length, [], stay, false, [i, n, m]);
+    }
+    if (l) write(t, l); return !!l;
+  }
+  // déplace la note (ou le coup) prise au doigt. Rend le pas d'arrivée, ou -1 si la place est prise
+  function shift(f, y, x) {
+    const t = zoom, r = rows[y], g = f.g, len = g.length; let j = mem.pg * 16 + x - f.off; j = Math.max(0, Math.min(len - 1, j));
+    if (r.l !== undefined) {
+      const a = g[f.i], b = g[j], bit = 1 << f.l, to = 1 << r.l, acc = (a.flags & 1 ? 255 : a.acc) & bit; if (j === f.i && r.l === f.l) { write(t, g); return j; } if (hits(b) & to) return -1;
+      const out = g.slice(), cut = { ...a, hit: a.hit & ~bit, acc: a.acc & ~bit, notes: a.notes.filter((n) => lane(n) !== f.l), more: [...a.more] }; out[f.i] = cut.hit || cut.notes.length ? cut : REST;
+      const c = j === f.i ? cut : b, base = j !== f.i && !on(b) ? { ...a, notes: [], hit: 0, acc: 0, more: [...a.more] } : { ...c, notes: c.time ? [] : [...c.notes], hit: c.time ? 0 : c.hit, acc: c.time ? 0 : c.acc, more: [...c.more] };
+      out[j] = { ...base, time: 0, hit: base.hit | to, acc: acc ? base.acc | to : base.acc & ~to }; write(t, out); return j;
+    }
+    const w = f.w, alone = [...w[f.i].ns.values()].filter((k) => !k).length === 1, free = j === f.i || ![...w[j].ns.values()].some((k) => !k); if (j === f.i && r.note === f.n) { write(t, g); f.vals = false; return j; }
+    if (dev.t[t].p[P.VOICE] && !free) return -1; const vals = alone && free && j !== f.i, l = moveNotes(g, len, [f.i], (a, k, d) => k === f.n ? [j, r.note, Math.min(d, len - j)] : stay(a, k, d), vals); if (!l) return -1; f.vals = vals; write(t, l); return j;
+  }
+  const choose = (i) => { mem.sel = [i, i]; pat?.mix(); marks(); };
+  grid.onpointerdown = (ev) => {
+    const p = find(ev); if (!p) return; grid.setPointerCapture(ev.pointerId); const [y, x] = p, r = rows[y], i = mem.pg * 16 + x; if (i >= len(r.t)) return say(`Cette piste s'arrête au pas ${len(r.t)}.`); const o = lit(y, x);
+    if (zoom === null) { fing.set(ev.pointerId, { v: !o, y, l: p }); return put(y, x, !o); }
+    if (fing.size) return; const g = shot(zoom); if (!g) return; const f = { g, t: zoom, p, x: ev.clientX, y0: ev.clientY, i, j: i, off: 0, o }; fing.set(ev.pointerId, f); if (r.l !== undefined && r.l !== dev.glane) dev.pickTo("glane", r.l);
+    if (o) { f.l = r.l; f.n = r.note; if (W) { f.w = W; f.i = begin(W, i, r.note); f.off = i - f.i; } f.j = f.i; } else if (r.l !== undefined) put(y, x, true); else { f.n = r.note; f.bad = !note(g, i, r.note, 1); } choose(f.i);
+  };
+  grid.onpointermove = (ev) => {
+    const f = fing.get(ev.pointerId); if (!f) return;
+    if (zoom === null) { const p = find(ev, f.y); if (!p || p[1] === f.l[1]) return; const x = f.l[1], n = Math.abs(p[1] - x); for (let k = 1; k <= n; k++) put(f.y, Math.round(x + (p[1] - x) * k / n), f.v); f.l = p; return; }
+    if (f.t !== zoom || f.bad || !f.mv && Math.hypot(ev.clientX - f.x, ev.clientY - f.y0) < 8) return; f.mv = true; const p = find(ev); if (!p || p[0] === f.p[0] && p[1] === f.p[1]) return; const [y0, x0] = f.p; f.p = p; f.far = true;
+    if (f.o) { const j = shift(f, ...p); if (j >= 0) { f.j = j; choose(j); } }                              // une note allumée se déplace
+    else if (rows[p[0]].l !== undefined) { const n = Math.max(Math.abs(p[1] - x0), 1); for (let k = 1; k <= n; k++) put(Math.round(y0 + (p[0] - y0) * k / n), Math.round(x0 + (p[1] - x0) * k / n), true); }     // batterie : une traînée de coups
+    else note(f.g, f.i, f.n, Math.max(1, mem.pg * 16 + p[1] - f.i + 1));                                      // synthé : tirer allonge la note
+  };
+  grid.onpointerup = grid.onpointercancel = (ev) => {
+    const f = fing.get(ev.pointerId); fing.delete(ev.pointerId); if (!f || zoom === null || f.t !== zoom) return;
+    if (f.o && !f.far && ev.type === "pointerup") { if (f.l !== undefined) put(f.p[0], f.p[1], false); else note(f.g, f.i, f.n, 0); }
+    // seule sur son pas, la note emporte l'automation du pas
+    if (f.vals && f.j !== f.i) for (const e of (dev.motion[zoom]?.ev || []).filter((e) => e.s === f.i)) { dev.motionSet(zoom, e.s, e.id, null); dev.motionSet(zoom, f.j, e.id, e.v, e.k); }
+    dev.cursorTo(f.j);
+  };
   let old = [];
-  const heads = () => { old.forEach((e) => e.classList.remove("h")); old = []; rows.forEach((r, y) => { const x = dev.head[r.t] - pg * 16; if (x >= 0 && x < 16) { cells[y][x].classList.add("h"); old.push(cells[y][x]); } }); };
+  const heads = () => { old.forEach((e) => e.classList.remove("h")); old = []; rows.forEach((r, y) => { const x = dev.head[r.t] - mem.pg * 16; if (x >= 0 && x < 16) { cells[y][x].classList.add("h"); old.push(cells[y][x]); } }); marks(); };
   const mix = () => { if (key() !== geo) { if (!tab) return draw(); if (tab === 1 && [dev.sel].some((t) => key().split(",")[t * 4 + 1] !== geo.split(",")[t * 4 + 1])) return draw(); geo = key(); } pat?.mix(); latch(); labs.forEach(([r, b, m], i) => { b.setAttribute("aria-pressed", tab < 4 && zoom === i); r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); const er = wipe && !tab; m.classList.toggle("er", er); if (er) { m.textContent = "Effacer"; m.setAttribute("aria-label", `Effacer la piste ${i + 1}`); return; } m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
   // l'arpège tenu par HOLD joue sans rien écrire dans le motif : le dire là où l'on cherche ses notes, et pouvoir l'arrêter
   const held = (t) => dev.t[t].p[P.AMODE] > 0 && dev.t[t].p[P.AHOLD] > 0; let tags = "";
   function latch() {
-    if (tab) return; const vis = [...new Set(rows.map((r) => r.t))].filter(held), txt = vis.map((t) => { const n = len(t); let e = true; for (let i = 0; i < n && e; i++) if (on(dev.steps[t][i])) e = false; return [t, e]; }), k = JSON.stringify([txt, zoom, pg]);
+    if (tab) return; const vis = [...new Set(rows.map((r) => r.t))].filter(held), txt = vis.map((t) => { const n = len(t); let e = true; for (let i = 0; i < n && e; i++) if (on(dev.steps[t][i])) e = false; return [t, e]; }), k = JSON.stringify([txt, zoom, mem.pg]);
     if (k === tags && (!txt.length || grid.querySelector(".arpn"))) return; tags = k; grid.querySelectorAll(".arpn").forEach((e) => e.remove()); head.querySelector(".hold")?.remove();
     txt.forEach(([t, empty]) => { if (!empty) return; const y = rows.findIndex((r) => r.t === t), e = el("div", "arpn", "Arpège en HOLD : il joue sans écrire de pas"); e.style.gridArea = zoom === null ? `${y + 1} / 1 / ${y + 2} / 17` : "4 / 2 / 5 / 18"; grid.append(e); });
     const all = dev.t.map((_, t) => t).filter(held); if (!all.length) return;
     const b = el("button", "hold", "Couper HOLD"); b.onclick = () => { all.forEach((t) => dev.tset(t, P.AHOLD, 0)); tags = ""; latch(); }; head.append(b);
   }
-  const st = ({ detail: { t, i } }) => { if (tab || i >> 4 !== pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
-  dev.addEventListener("step", st); dev.addEventListener("head", heads); draw();
-  return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); }, mix, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; setTab(i); if (o === tab && tab === 1) pat?.frame(); else if (o !== tab) draw(); } };
+  const st = ({ detail: { t, i } }) => { if (tab) return; if (roll()) { if (t === zoom) rf ||= requestAnimationFrame(() => { rf = 0; if (roll()) { all(); latch(); } }); return; } if (i >> 4 !== mem.pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
+  dev.addEventListener("step", st); dev.addEventListener("head", heads); const gl = () => { pat?.mix(); marks(); }; dev.addEventListener("glane", gl); draw();
+  return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); cancelAnimationFrame(rf); }, mix, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; setTab(i); if (o !== tab) draw(); } };
 }

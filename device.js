@@ -196,7 +196,10 @@ export class Device extends EventTarget {
 
   // --- pas du séquenceur. Un pas : n, notes, type (0 note, 1 liaison, 2 silence), hit et acc (voies de batterie)
   stepOf(a) { return { notes: [...a.subarray(1, 5)].slice(0, a[0]), time: a[5], flags: a[6], vel: a[7], hit: a[8] | (a[10] & 1) << 7, acc: a[9] | (a[10] & 2) << 6, more: [...a.subarray(11)] }; }
-  stepGot(t, i, a) { const s = this.stepOf(a.subarray(2)), k = JSON.stringify(s); if (this.steps[t][i]?.k !== k) { s.k = k; this.steps[t][i] = s; this.emit("step", { t, i }); } }
+  stepGot(t, i, a) { const s = this.stepOf(a.subarray(2)), k = JSON.stringify(s); if (this.steps[t][i]?.k !== k) {
+    // HIT ou ACC tourné sur le FM-1 : la voie qui change est la sienne
+    const o = this.steps[t][i], x = o ? o.hit ^ s.hit || o.acc ^ s.acc : 0; if (x && !(x & x - 1) && t === this.sel && this.kind() === "glane" && performance.now() - (this.hk || -1e4) < 600) { this.pickSet("glane", 31 - Math.clz32(x)); this.gsure = true; }
+    s.k = k; this.steps[t][i] = s; this.emit("step", { t, i }); } }
   async readStep(t, i) { const id = t * 64 + i, v = this.ver.get(id) || 0, a = await this.link.ask(C.TSTEP, [t, i], { key: "r" + id }); if ((this.ver.get(id) || 0) === v) this.stepGot(t, i, a); }
   putStep(t, i, s) {
     this.undoT = null;                         // défaire un outil effacerait aussi ce geste
@@ -393,7 +396,7 @@ export class Device extends EventTarget {
   cast(a) {
     if (a.length === 1) { this.castFails++; this.sure = false; this.follow = false; if (this.castFails <= 3) setTimeout(() => this.wantFollow && this.setFollow(true), 500); return; }
     const ty = u32(a, 6) >>> 24, w = u32(a, 11), s = u32(a, 16) | 0;
-    if (ty === 75) { const r = w & 255; if (r === EN.PRESETS && this.onStep() && !this.nav) this.stepMoved(s); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
+    if (ty === 75) { const r = w & 255; if (r === EN.PRESETS && this.onStep() && !this.nav) this.stepMoved(s); if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
     if (ty === 67) return this.check(u32(a, 11));
     if (ty !== 84) return;
     const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
@@ -460,18 +463,20 @@ export class Device extends EventTarget {
   async cursorTo(i) { if (this.panel && this.sure && this.onStep() && !this.nav && i !== this.cur) await this.enc(EN.PRESETS, i - this.cur).catch(() => {}); }
 
   // --- la voie (Voies, Mix voies) et la liaison (MOD) que le potard 1 choisit
-  lane = 0; route = 0;
-  kind() { const n = this.loc?.page?.n; return n === 4 ? "route" : n === 19 || n === 21 ? "lane" : null; }
-  picked(s) { const k = this.kind(); if (k) this.pickSet(k, k === "route" ? this.route + Math.sign(s) : this.lane + s); }
-  pickSet(k, v) { v = Math.max(0, Math.min(k === "route" ? ROUTES.length - 1 : 7, v)); if (v !== this[k]) { this[k] = v; this.emit("page"); } }
+  // glane : la voie de la grille (NOTES). Sur DRUM, c'est la même que celle de LANES
+  lane = 0; route = 0; glane = 0; gsure = false;
+  kind() { const n = this.loc?.page?.n; return n === 42 && [10, 14].includes(this.t[this.sel].eng) ? "glane" : n === 4 ? "route" : n === 19 || n === 21 ? "lane" : null; }
+  picked(s) { const k = this.kind(); if (k) this.pickSet(k, k === "lane" ? this.lane + s : this[k] + Math.sign(s)); }
+  pickSet(k, v) { v = Math.max(0, Math.min(k === "route" ? ROUTES.length - 1 : 7, v)); if (v !== this[k]) { this[k] = v; const o = k === "lane" ? "glane" : "lane"; if (k !== "route" && this.t[this.sel].eng === 10) this[o] = v; this.emit(k === "glane" ? "glane" : "page"); } }
   // le FM-1 change un réglage d'une autre voie ou liaison que celle affichée : c'est la sienne qui compte
   pickSeen(x) {
-    const k = this.kind(); if (!k || idsOf(this.loc.page, this).includes(x)) return;
+    const k = this.kind(); if (!k || k === "glane" || idsOf(this.loc.page, this).includes(x)) return;
     if (k === "lane") { const a = Object.values(LANE).find((a) => x >= a && x < a + 8); if (a) this.pickSet(k, x - a); } else { const r = ROUTES.findIndex((r) => r.length > 1 ? r[2] === x : x >= r[0] && x < r[0] + 3); if (r >= 0) this.pickSet(k, r); }
   }
   async pickTo(k, v) {
-    let d = v - this[k]; const on = this.panel && this.sure && this.kind() === k && !this.nav; this.pickSet(k, v); if (!on || !d) return;
+    let d = v - this[k]; const on = this.panel && this.sure && this.kind() === k && !this.nav; this.pickSet(k, v); if (k === "glane" && !on) this.gsure = false; if (!on || !d && (k !== "glane" || this.gsure)) return;
     const one = async (n) => { this.ours = performance.now() + 250; await this.enc(EN.K1, n).catch(() => {}); };
+    if (k === "glane" && !this.gsure) { this.gsure = true; for (let i = 0; i < 7; i++) { await one(-1); await wait(20); } d = v; }      // sa voie de départ est inconnue : repartir de la première
     if (k === "lane") return one(d); for (; d; d -= Math.sign(d)) { await one(Math.sign(d)); await wait(30); }
   }
 }

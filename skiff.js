@@ -45,7 +45,7 @@ export const FAM = {
     { t: "Mix voies", n: 21, ids: NONE, dyn: (d) => [null, LANE.lvl + d.lane, LANE.pan + d.lane, null], on: (e) => e.lanes }, { t: "Tranches", n: 22, ids: NONE, unit: 1, on: (e) => e.slices }, { t: "Samples", n: 23, ids: NONE, unit: 1, on: (e) => e.usr },
     { t: "Voix", n: 29, ids: [37, 38, 41, 42], on: mel }, { t: "Voix 2", n: 30, ids: [43, 44, 120, null], on: mel }] },
   ARP: { btn: B.ARP, pages: [{ t: "Arp", n: 40, ids: [17, 18, 19, 20] }, { t: "Arp 2", n: 41, ids: [21, 22, 23, 24] }] },
-  SEQ: { btn: B.SEQ, pages: [{ t: "Notes", n: 42 }, { t: "Feel", n: 43 }, { t: "Motif", n: 44, ids: [29, 30, 31, 32, 91] }, { t: "Auto", n: 45 }, { t: "Morceau", n: 46 }] },
+  SEQ: { btn: B.SEQ, pages: [{ t: "Notes", n: 42 }, { t: "Feel", n: 43 }, { t: "Pattern", n: 44, ids: [29, 30, 31, 32, 91] }, { t: "Auto", n: 45 }, { t: "Song", n: 46 }] },
   GLO: { btn: B.GLO, pages: [{ t: "Mixer", n: 31, ids: [0, 39, 36, 40] }, { t: "Delay", n: 32, ids: [G + 4, G + 5, G + 6, G + 7] }, { t: "Reverb", n: 33, ids: [G + 24, G + 8, G + 9, null] }, { t: "Chorus", n: 34, ids: [G + 10, G + 11, G + 25, G + 26] }, { t: "Global", n: 35, ids: [G, G + 1, null, null] }] },
 };
 export const NPAGES = 47;
