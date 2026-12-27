@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Annuler, rétablir. Skiff ne garde que ses outils, ses prises et ses chargements ; ici, tout ce qu'on règle ou pose, au
 // doigt comme aux potards. Un geste = une entrée. Hors historique : les effets tenus du mode Jeu, les coupures, les solos.
-import { E, G, P } from "./skiff.js";
+import { E, G, P, kept } from "./skiff.js";
 const MAX = 50, KNOB = 250, SAME = 900, PAT = [P.SLEN, P.SDIV, P.SSWING, P.SGATE, P.DIR];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const sig = (s) => !s || s.time === 2 || s.time === 0 && !s.notes.length && !s.hit ? "" : JSON.stringify([s.time, [...s.notes].sort(), s.hit, s.acc]);
@@ -32,6 +32,12 @@ export class Hist {
     PAT.forEach((id, i) => put({ t, id, from: a.p[i], to: b.p[i], eng: this.dev.t[t].eng })); b.s.forEach((s, i) => { if (s && a.s[i]) put({ t, s: i, from: a.s[i], to: s }); });
     if (e.ops.size) this.push(e);
   }
+  // un son chargé. Les essais à la suite sur une piste ne font qu'une entrée : annuler revient au son d'avant la recherche
+  sound(t, from, to) {
+    if (this.busy) return; const k = "son" + t, is = (a, b) => a.eng === b.eng && a.preset === b.preset && a.slot === b.slot, e = this.past.at(-1);
+    if (e?.k === k && is(e.snd.to, from)) { e.snd.to = to; this.next = []; } else if (!is(from, to)) this.push({ k, name: "le son", fw: true, t, at: 0, ops: new Map([[0, { t, from: 0, to: 1 }]]), snd: { from, to } });
+    this.dev.emit("hist");
+  }
   // les pistes armées pendant la lecture : une prise, du départ à l'arrêt. a : bits des pistes qui enregistrent
   async record(a) {
     for (let t = 0; t < 6; t++) {
@@ -55,7 +61,13 @@ export class Hist {
       const A = dir < 0 ? this.past : this.next, B = dir < 0 ? this.next : this.past; let e; do e = A.pop(); while (e && [...e.ops.values()].every(same));
       if (!e) return dir < 0 ? "Rien à annuler." : "Rien à rétablir.";
       const w = this.label(e); let done = 0;
-      if (dir < 0 && e.fw && d.undoT === e.t && d.sel === e.t) { await d.undo(); done = 1; }          // l'annulation de Skiff rend aussi l'automation
+      if (e.snd) {
+        const now = d.t[e.t], w0 = dir < 0 ? e.snd.to : e.snd.from, w1 = dir < 0 ? e.snd.from : e.snd.to;
+        if (now.eng === w0.eng && now.preset === w0.preset) {
+          done = 1; if (dir < 0 && d.undoT === e.t && d.sel === e.t) { await d.undo(); d.user[e.t] = w1.slot; d.lt = performance.now(); await d.refresh(); d.readMotion(e.t).catch(() => {}); }
+          if (d.t[e.t].eng !== w1.eng || d.t[e.t].preset !== w1.preset || !done || dir > 0 || d.sel !== e.t || w1.p.some((v, i) => !kept(i) && v !== d.t[e.t].p[i])) await d.restore(e.t, w1);
+        }
+      } else if (dir < 0 && e.fw && d.undoT === e.t && d.sel === e.t) { await d.undo(); done = 1; }          // l'annulation de Skiff rend aussi l'automation
       else {
         const l = [...e.ops.values()].filter((o) => !same(o)); if (dir < 0) l.reverse();
         // un autre motif ou un autre son depuis : ne rien écraser

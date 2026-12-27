@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // L'état du FM-1 vu par l'app : lecture au branchement, suivi en direct, navigation, effets tenus.
 import { C, Link, ports, rd, str, u32, v14 } from "./midi.js";
-import { F, BLACK, E, EN, EUCLID, FAM, FX, G, P, PANEL_BTN, B, WHITE, detents, engOf, vis } from "./skiff.js";
+import { B, BLACK, E, EN, ENG_ORDER, ESYNC, EUCLID, F, FAM, FX, G, P, PANEL_BTN, WHITE, detents, engOf, kept, vis } from "./skiff.js";
 import { Hist } from "./hist.js";
 const JOURNAL = "fm1-effets-tenus", SOLO = "fm1-solo";
 const BUF = new Set([0, 2, 4, 6, 11, 12, 14, 16, 21, 23]);      // les effets à mémoire : le dernier appuyé joue
@@ -34,6 +34,7 @@ export class Device extends EventTarget {
     const find = (tag, n) => { for (let k = a.length - 2 - n; k >= i; k--) if (a[k] === tag && a[k + 1] === 1) return a.subarray(k + 2); return null; };
     const w = find(0x49, 4), c = find(0x59, 1);
     if (w) { pc = w[0] | w[1] << 7; pe = w[2] | w[3] << 7; }
+    const l = find(0x54, 4); if (l) this.light = [l[0], l[1] | l[2] << 7 | l[3] << 14];
     this.pc = pc; this.pe = pe; this.panel = !!(c && c[0] & 2);
     if (pe < 140) { const e = new Error(`Firmware trop ancien (${this.version}). Il faut Skiff 2.7 ou plus.`); e.user = true; throw e; }
   }
@@ -47,7 +48,7 @@ export class Device extends EventTarget {
     return d;
   }
   async load(progress) {
-    const ids = new Set([P.LEVEL, P.PAN]); for (const f of Object.values(FAM)) for (const p of f.pages) p.ids?.forEach((x) => x !== null && x < E && ids.add(x));
+    const ids = new Set([P.LEVEL, P.PAN, 5, 6, 7, 13, 14, 15, 16, 126]); for (const f of Object.values(FAM)) for (const p of f.pages) p.ids?.forEach((x) => x !== null && x < E && ids.add(x));
     for (const p of FAM.FX.pages) if (p.extra && p.extra - G < this.gc) ids.add(p.extra);
     const all = [...ids], n = all.length + 18; let k = 0; const tick = () => progress?.(++k / n);
     await this.link.ask(C.WATCH, [3]);
@@ -60,6 +61,7 @@ export class Device extends EventTarget {
       const a = await this.link.ask(C.MDESC, [i]).catch(() => null); if (!a || a[1] === 127) break;
       const v = rd(a, 3), [name] = str(a, 9); if (name === "BPM LOCK") this.bpmLock = !!v; else if (name === "CLICK") this.click = v; else if (name === "COUNT-IN") this.cin = v;
     }
+    await this.readUser().catch(() => {}); await this.whose(this.sel).catch(() => {}); await this.readNames(this.t[this.sel].eng).catch(() => {});
     await this.recover(); await this.readPerform(); await this.poll();
     this.ready = true;
     this.timer = setInterval(() => this.poll().catch(() => {}), 700);
@@ -74,7 +76,7 @@ export class Device extends EventTarget {
   }
   async dumpSel() {
     const a = await this.link.ask(C.TRACK); this.sel = a[0];
-    const d = await this.link.ask(C.DUMP); this.g = []; for (let k = 0; k < this.gc; k++) this.g.push(rd(d, 2 + 2 * (this.pc + k)));
+    const d = await this.link.ask(C.DUMP); this.g = []; for (let k = 0; k < this.gc; k++) this.g.push(rd(d, 2 + 2 * (this.pc + k))); return a;
   }
   async readEngine() {
     for (let k = 0; k < 8; k++) this.edesc.set(k, await this.readDesc(E + k));
@@ -88,8 +90,47 @@ export class Device extends EventTarget {
     l?.forEach(([label, fmt, split], k) => Object.assign(this.desc.get(P.IA + k), { label, fmt, split }));
   }
   get eng() { return engOf(this.t[this.sel].eng); }
-  dsc(x) { return x === null ? null : x >= E ? this.edesc.get(x - E) : this.desc.get(x); }
+  dsc(x) { if (x === null) return null; const d = x >= E ? this.edesc.get(x - E) : this.desc.get(x); return d && (x === 1 || x === 2 || x === 4) && this.val(126) ? { ...d, fmt: F.INT, unit: "", split: ESYNC } : d; }
   val(x) { return x >= G && x < E ? this.g[x - G] : this.t[this.sel].p[this.id(x)]; }
+
+  // --- le son : moteur et preset, ou un son de l'utilisateur (slot)
+  names = []; ups = []; upv = []; user = []; light = [0, 0]; goal = null; lrun = null;
+  engList(t) { return ENG_ORDER.filter((e) => e < this.engines.length && this.engines[e] !== "-" && !(this.light[0] >> t & 1 && this.light[1] >> e & 1)); }
+  sound() { const g = this.goal, t = this.t[this.sel]; return g ? { eng: g.eng, preset: g.preset, slot: g.slot } : { eng: t.eng, preset: t.preset, slot: this.user[this.sel] }; }
+  // les presets d'un moteur, puis les sons de l'utilisateur sur ce moteur. Vide tant que la réponse n'est pas là
+  presets(e) { if (!this.names[e]) { this.readNames(e).catch(() => {}); return []; } return [...this.names[e].map((name, preset) => ({ eng: e, preset, name })), ...this.ups.filter((u) => u.eng === e).map((u) => ({ eng: e, preset: 0, slot: u.slot, name: u.name }))]; }
+  async readNames(e) { if (this.asked === e) return; this.asked = e; try { const a = await this.link.ask(C.NAMES, [e]), l = []; let i = 2; for (let k = 0; k < a[1]; k++) { let s; [s, i] = str(a, i); l.push(s); } this.names[e] = l; } finally { this.asked = null; } this.emit("sound"); }
+  async readUser() {
+    const l = []; for (let n = 0, tot = 1; n < tot; n += 16) { const a = await this.link.ask(C.UPLIST, [n, 16]); tot = a[2]; let i = 3; for (let k = 0; k < a[1]; k++) { const [s, j] = str(a, i + 2); if (a[i]) l.push({ slot: a[0] + k, eng: a[i + 1], name: s }); i = j; } }
+    this.ups = l; this.upv = [];
+  }
+  // un son de l'utilisateur s'annonce comme le preset 0 : on le reconnaît à ses valeurs
+  async whose(t, fresh) {
+    const r = this.t[t]; if (r.preset) { this.user[t] = undefined; return; } if (this.user[t] !== undefined && !fresh) return; let hit;
+    for (const u of this.ups.filter((u) => u.eng === r.eng)) {
+      if (!this.upv[u.slot]) { const a = await this.link.ask(C.UPGET, [u.slot]), i = str(a, 3)[1]; this.upv[u.slot] = r.p.map((_, k) => rd(a, i + 2 * k)); }
+      if (this.upv[u.slot].every((v, k) => kept(k) || v === r.p[k])) { hit = u.slot; break; }
+    }
+    this.user[t] = hit;
+  }
+  shot(t) { const r = this.t[t], m = this.motion[t]; return { eng: r.eng, preset: r.preset, slot: this.user[t], p: [...r.p], m: m ? { on: m.on, ev: m.ev.map((e) => ({ ...e })) } : null }; }
+  put1(w) { return w.slot !== undefined ? this.link.ask(C.UPLOAD, [w.slot], { timeout: 900 }).then((a) => !a[1]) : this.link.ask(C.PRESET, [w.eng, w.preset], { timeout: 900 }).then((a) => a[0] === w.eng); }
+  // charge un son ; appels rapprochés : seul le dernier compte. Rend un message, ou rien
+  pickSound(w) { this.goal = w; this.emit("sound"); return this.lrun ??= this.loadPump().finally(() => { this.lrun = null; this.goal = null; this.emit("sound"); }); }
+  async loadPump() {
+    const t = this.sel; await this.readMotion(t).catch(() => {}); const a = this.shot(t); let w, ok = true;
+    do { do { w = this.goal; ok = await this.put1(w); if (ok) this.user[t] = w.slot; } while (w !== this.goal); this.lt = performance.now(); await this.refresh(); } while (w !== this.goal);      // (un appui pendant la relecture compte aussi)
+    this.undoT = t; let n = a.m?.ev.length || 0; if (n) { await this.readMotion(t).catch(() => {}); n -= this.motion[t].ev.length; }
+    this.hist.sound(t, a, this.shot(t)); return !ok ? "Le FM-1 refuse ce son sur cette piste." : n > 0 ? "Ce son a remplacé l'ancien, et l'automation de la piste est partie avec. Annuler la ramène." : null;
+  }
+  // l'historique remet un son : le preset, puis ce qui avait été retouché
+  async restore(t, s) {
+    if (this.sel !== t) { await this.link.ask(C.TRACK, [t]); this.sel = t; }
+    if (!await this.put1(s) && s.slot !== undefined) await this.put1({ eng: s.eng, preset: s.preset }); this.user[t] = s.slot; await this.dumpTrack(t);
+    await Promise.all(s.p.map((v, i) => kept(i) || v === this.t[t].p[i] ? null : this.send(t, i, v)));
+    if (s.m) { for (const e of s.m.ev) await this.motionSet(t, e.s, e.id, e.v, e.k).catch(() => {}); if (s.m.ev.length) await this.motionOp(t, [1, +s.m.on]).catch(() => {}); }
+    this.lt = performance.now(); await this.refresh(); this.undoT = null;
+  }
 
   // --- écriture
   send(t, id, v) { return this.link.ask(C.TPARAM, [t | (id & 128 ? 64 : 0), id & 127, ...v14(v)], { key: `p${t}:${id}` }).catch(() => {}); }
@@ -107,8 +148,13 @@ export class Device extends EventTarget {
     this.t[t].p[id] = v; const p = this.send(t, id, v); if (t !== this.sel) return; this.emit("changed", { x: id >= this.pe ? E + id - this.pe : id }); if (id === P.ITYPE) p.then(() => this.readInsert()).then(() => this.emit("page"), () => {});
   }
   level(t, v) { v = Math.max(0, Math.min(127, Math.round(v))); if (v !== this.t[t].p[0]) { this.hist.add({ t, id: 0, from: this.t[t].p[0], to: v }); this.t[t].p[0] = v; this.send(t, 0, v); } }
-  async select(t) { await this.link.ask(C.TRACK, [t]); this.sel = t; await this.refresh(); }
-  async refresh() { await this.dumpSel(); await this.dumpTrack(this.sel); await this.readEngine(); this.emit("reload"); }
+  async select(t) { await this.lrun?.catch(() => {}); await this.link.ask(C.TRACK, [t]); this.sel = t; await this.refresh(); }
+  // loaded : le FM-1 annonce un son chargé (à ses potards, ou un projet entier)
+  async refresh(loaded) {
+    const s0 = this.sel, own = this.lrun || this.hist.busy || this.tooling, before = this.shot(s0), old = this.t.map((x) => x.eng + ":" + x.preset), a = await this.dumpSel(), t = this.sel;
+    await this.dumpTrack(t); for (let k = 0; k < 6; k++) if (k !== t && a[2 + 6 * k] + ":" + a[3 + 6 * k] !== old[k]) { await this.dumpTrack(k); this.user[k] = undefined; loaded = 2; }
+    const late = performance.now() - (this.lt || -1e4) < 1500; await this.whose(t, loaded && t === s0 && !own && !(late && old[t] === this.t[t].eng + ":" + this.t[t].preset)); if (loaded === true && t === s0 && !own && (old[t] !== this.t[t].eng + ":" + this.t[t].preset || before.slot !== this.user[t])) { this.undoT = t; this.hist.sound(t, before, this.shot(t)); }
+    await this.readEngine(); this.emit("reload"); }
 
   // --- lecture en direct
   push(c, a) {
@@ -119,7 +165,7 @@ export class Device extends EventTarget {
     } else if (c === C.TCHANGED) {
       const t = this.t[a[0]]; if (!t) return; t.p[a[1]] = rd(a, 2); if (a[1] === P.MUTE) this.mute[a[0]] = !!rd(a, 2); this.emit("mix");
     } else if (c === C.STEP) { if (this.stepsOn) this.readStep(a[1] ?? this.sel, a[0]).catch(() => {});
-    } else if (c === C.RELOAD && this.ready) { clearTimeout(this.rl); this.rl = setTimeout(() => this.refresh().catch(() => {}), 60); }
+    } else if (c === C.RELOAD && this.ready) { clearTimeout(this.rl); this.rl = setTimeout(() => this.refresh(true).catch(() => {}), 60); }
   }
   async poll() {
     if (this.busy) return; this.busy = true;

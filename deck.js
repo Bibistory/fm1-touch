@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Son > Effets et Accords, comme l'écran Arp : une ligne par page du FM-1, une colonne par potard, le cadre sur la page que
 // les potards contrôlent. En haut, toutes les pages dans l'ordre de SELECT, chacune avec son interrupteur. D'après params.c, slicer.c, chord.c, duck.c.
-import { F, G, P, show } from "./skiff.js";
+import { EDEST, F, G, LDEST, P, freeRoutes, show } from "./skiff.js";
+import { LFO_HZ_X100, TIME_MS_X10 } from "./tables.js";
 const DMODE = G + 27, COL = ["#ff5a36", "#22c3b4", "#ffbf00", "#9580ff", "#ff6fae", "#a3e635"];
 const SL_PAT = [0x5555, 0xB6DB, 0x5249, 0xB777, 0x6D6D, 0x0F0F, 0x1111, 0x54A5, 0x5333, 0xA929, 0xAAFF, 0xD501, 0xAAAA, 0xAB6B, 0xBB5D, 0x7597];
 // les durées utiles, dans l'ordre du potard (DTIME_ORDER, SLDIV_ORDER) ; les autres restent au potard
@@ -40,8 +41,13 @@ const bars = (n, dep = 0) => `<em class="bars">${[...Array(16)].map((_, s) => `<
 const kbd = (n, on, ro) => `<em class="kb">${[...Array(n)].map((_, i) => `<i class="${KEYB[i % 12] ? "bk" : ""}${on(i) ? " on" : ""}${on(i) && i % 12 === ro % 12 ? " ro" : ""}"></i>`).join("")}</em>`;
 const svg = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path/></svg>';
 
+// --- le LFO comme il tourne (voice.c lfo_wave, ui_graph.c lfo_view_at) : phase en tours -> -1..1
+const LW = [(p) => Math.sin(p * 2 * Math.PI), (p) => { const x = (p % 1) * 4; return x < 2 ? x - 1 : 3 - x; }, (p) => (p % 1) * 2 - 1, (p) => p % 1 < .5 ? 1 : -1, (p) => { const x = Math.sin((Math.floor(p) + 1) * 78.233) * 43758.5; return (x - Math.floor(x)) * 2 - 1; }];
+const wave = (w, n, a = 40) => { let s = ""; for (let i = 0; i <= 60; i++) s += `${i ? "L" : "M"}${(i / .6).toFixed(1)} ${(50 - LW[w](Math.min(i / 60, .9999) * n) * a).toFixed(1)}`; return s; };
+const WN = ["Sinus", "Triangle", "Scie", "Carré", "Hasard"], amt = {};
+
 // rend frame(page) : déplace le cadre, ou dit non si la page n'est pas sur les deux lignes affichées
-export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, level, paint, norm, put, cont, say, flat, pages, cur, open }) {
+export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, level, env, paint, norm, put, cont, say, flat, pages, cur, open }) {
   const set = (x, v) => { dev.set(x, v); paint.get(x)?.(); }, tie = (x, f) => { const o = paint.get(x); paint.set(x, () => { o?.(); f(); }); f(); };
   const txt = (x) => show(dev.dsc(x), dev.val(x)).join(" ").trim(), v = (x) => dev.val(x);
   const D = el("div", "deck"), L = el("div", "dl"), R = el("div", "arps"); D.append(L, R); root.append(D);
@@ -54,20 +60,45 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
   const draw = (e, f, ...xs) => { const p = e.querySelector("path"); xs.forEach((x) => tie(x, () => p.setAttribute("d", f()))); };
   const under = (e, note) => { e.insertAdjacentHTML("afterbegin", svg); e.firstChild.classList.add("bg"); if (note) e.append(el("small", "all", "commun aux six pistes")); return e; };
 
+  // LFO : ce qu'il fait sur deux secondes (un tour s'il est plus lent), et ce qu'il bouge. Sans destination, il ne s'entend pas
+  const scope = () => {
+    const Z = el("div", "scope", `<div class="t gr sc0">${svg}<b></b><small></small></div>`), g = Z.firstChild, xs = [9, 10, 11, 12, 117, 118, 119, G, 13, 14, 15, 16]; g.querySelector("svg").insertAdjacentHTML("afterbegin", '<line x1="0" x2="100" y1="50" y2="50"/>'); R.prepend(Z);
+    const f = () => {
+      const sy = v(117), T = sy ? BEATS[txt(117)] * 60 / v(G) : 100 / LFO_HZ_X100[v(9)], win = Math.max(2, T), fade = TIME_MS_X10[v(12)] / 1e4 * (v(12) ? 1 : 0), n = 700; let s = "";
+      for (let i = 0; i <= n; i++) { const t = i / n * win; let y = LW[v(10)](v(118) ? t / T : v(11) / 128 + t / T); if (v(119)) y = (y + 1) / 2; if (fade && t < fade) y *= t / fade; s += `${i ? "L" : "M"}${(i / n * 100).toFixed(2)} ${(50 - y * 42).toFixed(1)}`; }
+      g.querySelector("path").setAttribute("d", s); const off = !LDEST.some(([, x]) => v(x)) && !freeRoutes(dev.t[dev.sel].p, 1).length; g.querySelector("b").textContent = `${WN[v(10)]} · ${sy ? txt(117) : txt(9)}${off ? " · relié à rien" : ""}`; g.classList.toggle("dim", off); g.querySelector("small").textContent = `${win < 10 ? +win.toFixed(1) : Math.round(win)} s`.replace(".", ",");
+      Z.dataset.ms = Math.round(T * 1000);
+    };
+    xs.forEach((x) => tie(x, f));
+    for (const [n, x] of LDEST) {
+      const d = dev.dsc(x), e = el("div", "t dst", `<b>→ ${n}</b><output></output>`), k = dev.sel + ":" + x; Z.append(e); e.setAttribute("role", "button"); e.setAttribute("aria-label", `LFO vers ${n}`);
+      tie(x, () => { const a = v(x), z = -d.min / (d.max - d.min), p = norm(x); e.style.setProperty("--a", Math.min(p, z)); e.style.setProperty("--b", Math.max(p, z)); e.classList.toggle("on1", !!a); e.lastChild.textContent = a ? txt(x) : "OFF"; });
+      drag(e, () => norm(x), (s, dx) => { let y = Math.round(d.min + cl(s + dx) * (d.max - d.min)); set(x, Math.abs(y) < 2 ? 0 : y); }, { up: (m, c) => { if (m || c) return; const o = v(x); if (o) amt[k] = o; set(x, o ? 0 : amt[k] || 32); } }); keys(e, (a, b) => set(x, v(x) + a + b));
+    }
+    const more = freeRoutes(dev.t[dev.sel].p, 1); if (more.length) { const e = el("small", "more1", "+ MOD : " + more.join(", ")); g.append(e); }
+  };
+  const shape = (Z, x) => { pick(Z, x, 3, WN); const e = Z.lastChild; e.classList.add("wv"); e.append(el("small", "")); e.querySelectorAll("button").forEach((b, i) => { b.setAttribute("aria-label", WN[i]); b.innerHTML = svg; b.querySelector("path").setAttribute("d", i === 4 ? "M0 60H20V20H40V80H60V35H80V65H100" : wave(i, 1)); }); tie(x, () => { e.lastChild.textContent = WN[v(x)]; }); };
+  const goes = (t) => { const p = dev.t[dev.sel].p, l = t === "Env 2" ? freeRoutes(p, 9) : ["volume", ...EDEST.filter(([, i]) => p[i]).map(([n]) => n), ...freeRoutes(p, 2)]; return `${t.toUpperCase()} · ${l.length ? "agit sur " + [...new Set(l)].join(", ") : "reliée à rien, sans effet (page MOD du FM-1)"}`; };
+  const LS = ["OFF", "1/1", "1/2", "1/4", "1/8", "1/16"];
+
   const row = (q) => {
     const Z = el("section", "apg"), t = q.t; Z.setAttribute("aria-label", `Page ${t} du FM-1`); R.append(Z); Z.addEventListener("pointerdown", () => { if (q !== at) open(q); }, true);
     const it = v(P.ITYPE), pads = flat(t) ? [] : t === "Mix" ? [0, 2] : t === "Delay" || t === "Reverb" ? [2] : t === "Insert" && it ? [it === 9 ? 1 : 2] : [];
+    if (q.env && !flat(t)) {
+      env(Z, q.ids); const e = Z.lastChild; e.append(...[0, 1, 2, 3].map((k) => { const i = el("i", "q"); i.dataset.k = k; return i; }), el("small", "to", goes(t))); return Z;
+    }
     for (let k = 0; k < 4; k++) {
       const x = q.ids[k], d = x === null ? null : dev.dsc(x), n0 = Z.children.length;
       if (!d) Z.append(t === "Follow" ? el("div", "t nil") : el("div", "t gr", "<b>Aperçu</b>" + svg));
       else if (pads.includes(k) && cont(x) && cont(q.ids[k + 1])) { pad(Z, k, x, q.ids[k + 1]); Z.lastChild.dataset.k = `${k} ${k + 1}`; k++; continue; }
+      else if (x === 10) shape(Z, x); else if (x === 117) times(Z, x, LS, 3); else if (x === 11) level(Z, x, [["0°", 0], ["90°", 32], ["180°", 64], ["270°", 96]]);
       else if (x === G + 4) times(Z, x, DTIME, 3); else if (x === P.SLRATE) times(Z, x, SLDIV, 3);
       else if (x === P.SLPAT) long(Z, x, 4, D, { only: 1, pic: () => bars(v(x), v(P.SLDEPTH) / 127), dress: (o) => o.querySelectorAll("button").forEach((b, i) => { b.classList.add("pt"); b.innerHTML = `<span>${i + 1}</span>${bars(i + 1, 1)}`; }) });
       else if (x === 25) long(Z, x, 4, D, { names: NOTE }); else if (x === P.ITYPE) long(Z, x, 5, D);
       else if (x === 26) long(Z, x, 4, D, { pic: () => kbd(12, (i) => SCALE[v(26)] >> ((i - v(25) + 12) % 12) & 1, v(25)) });
       else if (x === 81) long(Z, x, 5, D, { tag: () => { const c = chord(); return c ? chordName(c.r, c.m) : ""; } });
       else if (x === 82) long(Z, x, 5, D, { pic: () => { const n = notes(), c = chord(), lo = n.size ? Math.floor(Math.min(...n) / 12) * 12 : 0; return kbd(Math.max(...n, 0) - lo < 24 ? 24 : 36, (i) => n.has(i + lo), c ? c.r : 0); }, tag: () => v(81) && one() ? "mono" : null });
-      else if (d.fmt === F.ENUM) pick(Z, x, d.names.length > 6 ? 4 : d.names.length === 4 ? 2 : 3); else level(Z, x, marks(x, d));
+      else if (d.fmt === F.ENUM) pick(Z, x, d.names.length > 6 ? 4 : d.names.length === 4 ? 2 : d.names.length === 2 ? 1 : 3); else level(Z, x, marks(x, d));
       if (Z.children.length > n0) Z.lastChild.dataset.k = k;
     }
     const T = Z.children, re = (e, ...ys) => ys.forEach((y) => tie(y, e.own));
@@ -89,7 +120,7 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
     if (t === "Gamme") re(T[1], 25); if (t === "Accord") { re(T[0], 82, 25, 26, P.VOICE); re(T[1], 81, 25, 26, P.VOICE); }
     return Z;
   };
-  const i0 = pages.indexOf(cur) & ~1, win = pages.slice(i0, i0 + 2); let at = cur; const rows = win.map(row);
+  const i0 = pages.indexOf(cur) & ~1, win = pages.slice(i0, i0 + 2); let at = cur; const rows = win.map(row), two = pages[0].env || pages[0].t === "LFO"; if (two) { D.classList.add("nobar"); L.hidden = true; } if (pages[0].t === "LFO") { D.classList.add("lfo"); scope(); const T = rows[0].children; tie(117, () => T[0].classList.toggle("out", !!v(117))); tie(118, () => T[2].classList.toggle("out", !!v(118))); }      // (RATE et PHASE ne servent plus)
   // dernière page seule : la deuxième ligne montre ce que règle le potard PRESETS, ou les notes jouées
   if (win.length < 2) {
     const Z = el("section", "apg more"); R.append(Z);
@@ -100,7 +131,7 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
   }
   // --- les pages, dans l'ordre de SELECT
   L.style.setProperty("--n", pages.length); if (pages.length < 5) L.classList.add("few");
-  for (const q of pages) {
+  if (!two) for (const q of pages) {
     const w = el("div", "dc"), a = el("button", "nm", `<b>${q.t}</b>${pages.length < 5 ? "<small></small>" : ""}`), m = el("button", "mu"); a.q = q; a.onclick = () => open(q); w.append(a, m); L.append(w);
     const t = dev.sel, s = SW[q.t];
     if (s) {

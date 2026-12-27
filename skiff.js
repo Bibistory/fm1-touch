@@ -43,8 +43,18 @@ export const FAM = {
   GLO: { btn: B.GLO, pages: [{ t: "Mixer", ids: [0, 39, 36, 40] }, { t: "Delay", ids: [G + 4, G + 5, G + 6, G + 7] }, { t: "Reverb", ids: [G + 24, G + 8, G + 9, null] }, { t: "Chorus", ids: [G + 10, G + 11, G + 25, G + 26] }, { t: "Global", ids: [G, G + 1, null, null] }] },
 };
 // nom court, bouton du FM-1, dessin ; dans l'ordre des boutons de la machine
-export const ZONES = [["Essentiel", null, "M5 3v8M5 16v5M12 3v3M12 11v10M19 3v11M19 19v2M2.500 13.500h5M9.500 8.500h5M16.500 16.500h5"], ["Effets", "FX", "M3 20V5M8.500 20V9M14 20v-7M19.500 20v-3"], ["Accords", "SCL", "M4 19h16M4 12h16M4 5h16"],
-  ["Env.", "ENV", "M2 20 7 4l4 7h6l5 9"], ["LFO", "LFO", "M2 12c3-11 7-11 10 0s7 11 10 0"], ["Moteur", "EDIT", "M2 12h3l2.500-7 4 14 4-14 2.500 7h4"]];
+export const ZONES = [["Main", null, "M5 3v8M5 16v5M12 3v3M12 11v10M19 3v11M19 19v2M2.500 13.500h5M9.500 8.500h5M16.500 16.500h5"], ["FX", "FX", "M3 20V5M8.500 20V9M14 20v-7M19.500 20v-3"], ["Chords", "SCL", "M4 19h16M4 12h16M4 5h16"],
+  ["Env", "ENV", "M2 20 7 4l4 7h6l5 9"], ["LFO", "LFO", "M2 12c3-11 7-11 10 0s7 11 10 0"], ["Moteur", "EDIT", "M2 12h3l2.500-7 4 14 4-14 2.500 7h4"]];
+// les moteurs, dans l'ordre du FM-1 (engines.c)
+export const ENG_ORDER = [0, 12, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 10, 14];
+// ce qu'un son garde de la piste quand on en charge un autre (params.c param_kept)
+export const kept = (i) => i === 0 || i === 39 || i === 40 || i >= 17 && i <= 32 || i >= 45 && i <= 48 || i === 81 || i === 82 || i >= 91 && i <= 94 || i >= 135 && i <= 139;
+// ENV SYNC : ATTACK, DECAY, RELEASE en durées de notes (params.c ESYNC_NAMES)
+export const ESYNC = "0 1/64T 1/64 1/32T 1/64D 1/32 1/16T 1/32D 1/16 1/8T 1/16D 1/8 1/4T 1/8D 1/4 1/2T 1/4D 1/2 1/1T 1/2D 1/1 1/1D 2BAR 3BAR 4BAR".split(" ");
+// où va une source de modulation : ses réglages fixes, puis les quatre lignes libres de MOD (mod.c)
+const MDST = ["", "PITCH", "CUT", "SHP", "AMP", "PAN", "DIST", "CHO", "DLY", "REV", "RATE", "VIB", "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8", "DEPTH", "VEL", "TIME"];
+export const LDEST = [["PITCH", 13], ["CUT", 14], ["SHP", 15], ["AMP", 16]], EDEST = [["PITCH", 6], ["CUT", 5], ["SHP", 7]];
+export const freeRoutes = (p, src) => [49, 52, 55, 58].filter((i) => p[i] === src && p[i + 1] && p[i + 2]).map((i) => MDST[p[i + 1]]);
 export const vis = (fam, e) => FAM[fam].pages.filter((p) => !p.on || p.on(e));
 export const shown = (fam, e) => vis(fam, e).filter((p) => !p.hid);
 // crans de SELECT depuis la première page de la famille
@@ -70,7 +80,7 @@ export const EUCLID = 7;
 
 const fix = (x, n) => x.toFixed(n);
 export function show(d, v) {
-  if (!d) return ["", ""]; if (d.split) return [d.split[v >> 3], d.unit || ""];
+  if (!d) return ["", ""]; if (d.split) return [d.split[(v & 127) * d.split.length >> 7], d.unit || ""];
   switch (d.fmt) {
     case F.ENUM: return [d.names[v - d.min] ?? String(v), ""];
     case F.PCT: return [String(d.max === 100 ? v : Math.floor((v * 100 + 63) / 127)), "%"];
