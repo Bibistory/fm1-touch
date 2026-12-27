@@ -2,9 +2,9 @@
 
 Écran tactile pour le synthé M-VAVE FM-1 sous firmware Skiff 2.7 ou plus. Téléphone en paysage, Chrome sur Android, USB-C.
 
-- **Son** : les quatre réglages alignés sur les potards 1 à 4. La page suit celle du FM-1, dans les deux sens.
+- **Home** : les quatre réglages alignés sur les potards 1 à 4. La page suit celle du FM-1, dans les deux sens.
 - **Séq** : Pas (les six pistes, ou les notes de l'une), Notes (hauteur, départ, longueur, force, chance, condition, répétition, décalage), Motif (longueur, division, swing, sens, outils, Euclide), Auto (automation au doigt), Morceau (cases, scènes).
-- **Son > Effets et Accords** : même présentation que l'Arp, avec la liste des pages dans l'ordre de SELECT et un interrupteur par page.
+- **Home > Effets et Accords** : même présentation que l'Arp, avec la barre des pages dans l'ordre de SELECT et un interrupteur par page.
 - **Arp** : les deux pages du FM-1, une ligne chacune sous les quatre potards ; le cadre suit SELECT.
 - **Mix** : volume, pan, reverb, muet et solo des six pistes.
 - **Jeu** : six pistes, trois effets tenus par piste, effets sur tout le mix. Les réglages d'origine reviennent au lâcher.

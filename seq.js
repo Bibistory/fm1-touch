@@ -24,7 +24,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
   // au contact du doigt, sans attendre qu'il se lève ; le clic ne sert qu'au clavier
   const press = (b, f) => { b.onpointerdown = f; b.onclick = (ev) => { if (!ev.detail) f(); }; };
   const labs = dev.t.map((t, i) => {
-    const r = el("div", "lab"); r.style.setProperty("--c", col[i]); const b = el("button", "", `${icon(t.eng)}<b>${i + 1}</b> ${dev.engines[t.eng]}`), m = el("button", "mu");
+    const r = el("div", "lab"); r.style.setProperty("--c", col[i]); const b = el("button", "", `${icon(t.eng)}<b>${i + 1}</b>`), m = el("button", "mu"); b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.engines[t.eng]}`);
     press(b, () => { if (tab) { if (tab < 4 && dev.sel !== i) dev.select(i).catch(() => {}); return; } zoom = zoom === i ? null : i; top = null; if (zoom !== null && dev.sel !== i) dev.select(i).catch(() => {}); draw(); });
     press(m, () => dev.toggle(i).catch(() => {})); r.append(b, m); side.append(r); return [r, b, m];
   });

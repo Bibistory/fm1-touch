@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Son > Effets et Accords, comme l'écran Arp : une ligne par page du FM-1, une colonne par potard, le cadre sur la page que
-// les potards contrôlent. À gauche, toutes les pages dans l'ordre de SELECT, chacune avec son interrupteur. D'après params.c, slicer.c, chord.c, duck.c.
+// les potards contrôlent. En haut, toutes les pages dans l'ordre de SELECT, chacune avec son interrupteur. D'après params.c, slicer.c, chord.c, duck.c.
 import { F, G, P, show } from "./skiff.js";
 const DMODE = G + 27, COL = ["#ff5a36", "#22c3b4", "#ffbf00", "#9580ff", "#ff6fae", "#a3e635"];
 const SL_PAT = [0x5555, 0xB6DB, 0x5249, 0xB777, 0x6D6D, 0x0F0F, 0x1111, 0x54A5, 0x5333, 0xA929, 0xAAFF, 0xD501, 0xAAAA, 0xAB6B, 0xBB5D, 0x7597];
@@ -67,7 +67,7 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
       else if (x === 26) long(Z, x, 4, D, { pic: () => kbd(12, (i) => SCALE[v(26)] >> ((i - v(25) + 12) % 12) & 1, v(25)) });
       else if (x === 81) long(Z, x, 5, D, { tag: () => { const c = chord(); return c ? chordName(c.r, c.m) : ""; } });
       else if (x === 82) long(Z, x, 5, D, { pic: () => { const n = notes(), c = chord(), lo = n.size ? Math.floor(Math.min(...n) / 12) * 12 : 0; return kbd(Math.max(...n, 0) - lo < 24 ? 24 : 36, (i) => n.has(i + lo), c ? c.r : 0); }, tag: () => v(81) && one() ? "mono" : null });
-      else if (d.fmt === F.ENUM) pick(Z, x, d.names.length > 6 ? 4 : d.names.length > 3 ? 2 : 1); else level(Z, x, marks(x, d));
+      else if (d.fmt === F.ENUM) pick(Z, x, d.names.length > 6 ? 4 : d.names.length === 4 ? 2 : 3); else level(Z, x, marks(x, d));
       if (Z.children.length > n0) Z.lastChild.dataset.k = k;
     }
     const T = Z.children, re = (e, ...ys) => ys.forEach((y) => tie(y, e.own));
@@ -77,7 +77,13 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
     if (t === "Duck") draw(T[3], () => { const a = v(92) ? v(93) / 127 : 0, r = 8 + norm(94) * 82; let s = `M0 12L6 12L8 ${12 + a * 78}`; for (let i = 1; i <= 20; i++) s += `L${8 + r * i / 20} ${12 + a * 78 * (1 - i / 20) ** 2}`; return s + "L100 12"; }, 92, 93, 94);
     if (t === "Drive") draw(T[3], () => { const on = v(P.DIST), g = 1 + on / 127 * 4, ty = v(95); let s = ""; for (let i = 0; i <= 80; i++) { const y0 = Math.sin(i / 80 * Math.PI * 2) * g, c = cl(y0, -1, 1), y = !on ? y0 : ty === 0 ? Math.tanh(y0) : ty === 1 ? c : ty === 2 ? 2 / Math.PI * Math.asin(Math.sin(y0 * Math.PI / 2)) : ty === 3 ? Math.round(c * 3) / 3 : y0 > 0 ? Math.tanh(y0 * 2) : Math.tanh(y0) * .55; s += `${i ? "L" : "M"}${i * 1.25} ${50 - y * 42}`; } return s; }, P.DIST, 95);
     const xy = Z.querySelector(".xy");
-    if (xy && t === "Delay") draw(under(xy, 1), () => { const b = BEATS[txt(G + 4)] || .5, f = v(G + 5) / 127; let s = ""; for (let i = 0, h = 1; i < 64 && i * b < 4 && h > .03; i++, h *= f) s += `M${4 + i * b * 24} 100V${100 - h * 62}`; return s; }, G + 4, G + 5);
+    // le coup d'origine en blanc, puis ses répétitions sur quatre temps : écart = TIME, hauteur = envoi et FEEDBACK, éclat = COLOR
+    if (xy && t === "Delay") {
+      const g = under(xy, 1).firstChild; g.classList.add("echo"); const f = () => {
+        const b = BEATS[txt(G + 4)] || .5, fb = v(G + 5) / 127, w = Math.min(3.4, b * 24 * .62); let o = [0, 1, 2, 3].map((i) => `<rect class="bt" x="${2 + i * 24.500}" y="0" width=".4" height="100"/>`).join("") + '<rect class="dry" x="2" y="28" width="3.400" height="72"/>';
+        for (let i = 1, h = 72 * Math.sqrt(v(P.DLY) / 127); i < 64 && i * b < 4 && h > 1.500; i++, h *= fb) o += `<rect x="${(2 + i * b * 24.500).toFixed(2)}" y="${(100 - h).toFixed(1)}" width="${w}" height="${h.toFixed(1)}" opacity="${(.4 + .6 * norm(G + 6)).toFixed(2)}"/>`;
+        g.innerHTML = o; }; [P.DLY, G + 4, G + 5, G + 6].forEach((x) => tie(x, f));
+    }
     if (xy && t === "Reverb") { draw(under(xy, 1), () => { const l = 14 + norm(G + 8) * 84; let s = "M0 100V40"; for (let i = 1; i <= 20; i++) s += `L${l * i / 20} ${100 - 60 * (1 - i / 20) ** 2}`; return s + "Z"; }, G + 8); xy.firstChild.classList.add("fill"); }
     if (xy && t === "Insert" && it === 9) draw(under(xy), () => { const c = norm(P.IA) * 100, q2 = 1 + norm(P.IB) * 7, m = v(P.IC) / 127, lp = cl(1 - 2 * m), hp = cl(2 * m - 1), bp = 1 - Math.abs(2 * m - 1); let s = ""; for (let i = 0; i <= 100; i++) { const w = 2 ** ((i - c) / 9), de = Math.hypot(1 - w * w, w / q2) || 1e-3, y = (lp + hp * w * w + bp * w / q2) / de; s += `${i ? "L" : "M"}${i} ${cl(100 - Math.log2(1 + y) * 34, 2, 100)}`; } return s; }, P.IA, P.IB, P.IC);
     if (t === "Gamme") re(T[1], 25); if (t === "Accord") { re(T[0], 82, 25, 26, P.VOICE); re(T[1], 81, 25, 26, P.VOICE); }
@@ -93,7 +99,7 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
     } else { const e = el("div", "t all4", "<b></b><div></div>"); Z.append(e); const f = () => { const c = chord(), n = notes(); e.firstChild.textContent = c ? `ACCORD ${chordName(c.r, c.m)}${one() ? " · voix mono, une note" : ""}` : `GAMME ${NOTE[v(25)]} ${txt(26)}`; e.lastChild.innerHTML = kbd(36, c ? (i) => n.has(i) : (i) => SCALE[v(26)] >> ((i - v(25) + 12) % 12) & 1, c ? c.r : v(25)); }; [25, 26, 81, 82].forEach((x) => tie(x, f)); }
   }
   // --- les pages, dans l'ordre de SELECT
-  L.style.setProperty("--n", pages.length); if (pages.length < 5) L.classList.add("tall");
+  L.style.setProperty("--n", pages.length); if (pages.length < 5) L.classList.add("few");
   for (const q of pages) {
     const w = el("div", "dc"), a = el("button", "nm", `<b>${q.t}</b>${pages.length < 5 ? "<small></small>" : ""}`), m = el("button", "mu"); a.q = q; a.onclick = () => open(q); w.append(a, m); L.append(w);
     const t = dev.sel, s = SW[q.t];

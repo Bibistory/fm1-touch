@@ -125,7 +125,8 @@ function page(same) {
   if (same && deck && DECK(fam()) && deck.key === fam() && deck.frame(cur())) return vw();
   deck = null;
   const p = $("pg"), z = ZONES[zone]; paint = new Map(); $("son").style.setProperty("--c", COL[dev.sel]); p.innerHTML = '<div id="tabs"></div>';
-  [...$("nav").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === zone); b.hidden = !!ZONES[i][1] && !shown(ZONES[i][1], dev.eng).length; });
+  [...$("nav").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === zone); b.disabled = !!ZONES[i][1] && !shown(ZONES[i][1], dev.eng).length; });
+  p.classList.toggle("ess", !z[1]); $("lq").hidden = !!z[1]; mixPaint = () => {};
   if (z[1] && !pages().length) { zone = 0; return page(); }
   const dk = DECK(z[1]); p.classList.toggle("dk", dk); $("son").classList.toggle("dk", dk);
   if (dk) { const f = z[1]; deck = { key: f, frame: buildDeck(p, { dev, el, drag, keys, pad, pick, long, times, level, paint, norm, put, cont, say, flat: (t) => flats[t], pages: pages(), cur: cur(), open: (q) => { sub[f] = pages().indexOf(q); page(true); open(); } }) }; return vw(); }
@@ -138,6 +139,10 @@ function page(same) {
   }
   if (pads) for (let i = 0; i < 4; i++) if (!flat && pads.includes(i) && cont(ids[i]) && cont(ids[i + 1])) { pad(p, i, ids[i], ids[i + 1]); i++; } else fader(p, i, ids[i]);
   for (let i = 1; i < 5; i++) p.append(el("div", "k", `Potard ${i}`));
+  if (z[1]) return;
+  const V = el("div", "vol"), m = el("button", "", "Muet"), so = el("button", "", "Solo"), i = dev.sel; fader(V, -1, P.LEVEL); V.firstChild.firstChild.textContent = "VOLUME"; V.append(m, so); p.append(V);
+  m.onclick = () => dev.toggle(i).catch(() => {}); so.onclick = () => dev.solo(i).catch(() => {});
+  mixPaint = () => { paint.get(P.LEVEL)?.(); m.classList.toggle("wait", !!dev.staged[i]); m.setAttribute("aria-pressed", dev.mute[i] && !dev.solos.size); so.setAttribute("aria-pressed", dev.solos.has(i)); $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; }; mixPaint();
 }
 const open = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
 function follow({ fam: f, page: q }) {
@@ -145,7 +150,7 @@ function follow({ fam: f, page: q }) {
   if (f === "SEQ") { setTab(FAM.SEQ.pages.indexOf(q)); return mode("seq"); } if (f === "ARP") { if (view !== "arp") mode("arp"); else arpFrame(FAM.ARP.pages.indexOf(q)); return; }
   const z = ZONES.findIndex((x) => x[1] === f); if (z < 0) return; zone = z; if (f) sub[f] = Math.max(0, shown(f, dev.eng).indexOf(q)); if (view === "son") page(true); else mode("son"); }
 function tabs() { [...$("tr").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === dev.sel); b.classList.toggle("off", dev.mute[i]); const g = dev.t[i].eng; if (b.g !== g) { b.g = g; b.innerHTML = `${icon(g)}<b>${i + 1}</b>`; b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.engines[g]}`); } }); }
-$("nav").innerHTML = ZONES.map((z) => `<button>${z[0]}</button>`).join(""); [...$("nav").children].forEach((b, i) => { b.onclick = () => { zone = i; page(); open(); }; });
+$("nav").innerHTML = ZONES.map((z) => `<button><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${z[2]}"/></svg>${z[0]}</button>`).join(""); [...$("nav").children].forEach((b, i) => { b.onclick = () => { zone = i; page(); open(); }; });
 $("tr").innerHTML = COL.map((c, i) => `<button style="--c:${c}" aria-label="Piste ${i + 1}"></button>`).join(""); [...$("tr").children].forEach((b, i) => { b.onclick = () => dev.select(i).then(tabs).catch(() => {}); });
 
 // --- Jeu. Un effet : tenir pour l'entendre, glisser pour doser, lâcher pour le rendre
@@ -242,7 +247,7 @@ const build = () => {
 function mode(v) {
   offAll(); offAll = mixPaint = () => {}; view = v; const son = v === "son";
   for (const [b, k] of [["m0", "son"], ["m2", "seq"], ["m4", "arp"], ["m1", "jeu"], ["m3", "mix"]]) { $(b).setAttribute("aria-pressed", k === v); $(k).hidden = k !== v; }
-  $("tr").hidden = !son; if (!son) $("vw").hidden = true; $("keep").hidden = v !== "jeu"; $("lq").hidden = son || v === "arp";
+  $("tr").hidden = !son; if (!son) $("vw").hidden = true; $("keep").hidden = v !== "jeu"; $("lq").hidden = v === "arp" || son && zone > 0;
   if (!dev) return; dev.wantFollow = son || v === "seq" || v === "arp"; dev.setFollow(dev.wantFollow); if (v !== "seq") dev.stepsOn = null;
   build(); tabs(); if (son) open(); if (v === "arp") dev.go("ARP", dev.loc?.fam === "ARP" ? dev.loc.page : FAM.ARP.pages[0]);
   if (v === "jeu" || v === "mix" || v === "arp") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); mixPaint(); })().catch(() => {}); else if (!son) dev.readPerform().catch(() => {});
