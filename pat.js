@@ -206,7 +206,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
 
   // --- Auto : tous les réglages rangés par famille en haut, le dessin pas par pas dessous
   function auto() {
-    const fams = el("div", "fams"), chips = el("div", "prm"), box = el("div", "draw"); area.append(fams, chips, box); let bars = [];
+    const fams = el("div", "fams"), chips = el("div", "prm"), side = el("div", "tl"), box = el("div", "draw"); area.append(fams, chips, side, box); let bars = [];
     const pe = dev.pe, fam = (id) => id >= pe && id < pe + 8 ? "SON" : id >= 1 && id <= 8 ? "ENV" : id >= 9 && id <= 16 ? "LFO" : id >= 97 && id <= 100 ? "ENV 2" : id >= 121 && id <= 125 ? "INSERT" : id >= 33 && id <= 36 ? "FX" : "PISTE";
     const d = (id) => id >= pe && id < pe + 8 ? dev.edesc.get(id - pe) : dev.desc.get(id), ok = (id) => { const x = d(id); return !!x && x.max > x.min && x.label && x.label[0] !== "-"; };
     const label = (id) => id === P.SGATE ? "GATE" : d(id).label, val = (id, v) => show(d(id), v).join(" ").trim();
@@ -228,8 +228,8 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     };
     const draw = () => {
       head.innerHTML = ""; const o = quick(btn(head, ib("power", ""), () => { const m = dev.motion[t]; dev.motionOp(t, [1, +!(m?.on)]).catch(() => {}); })); o.dataset.k = "on";
-      const k = quick(btn(head, "", () => { mem.kind ^= 1; paint(); })); k.dataset.k = "kind"; const g = quick(btn(head, ib("gum", "Gomme"), () => { mem.gum = !mem.gum; paint(); })); g.dataset.k = "gum";
-      sure(btn(head, ib("bin", "Tout"), null), () => dev.motionClear(t).catch(() => {})).setAttribute("aria-label", "Effacer toutes les automations de la piste"); const np = Math.ceil(len() / 16); mem.pg = Math.min(mem.pg, np - 1); if (np > 1) pagesMap(np, curve);
+      const k = quick(btn(head, "", () => { mem.kind ^= 1; paint(); })); k.dataset.k = "kind"; side.innerHTML = ""; const g = quick(btn(side, ib("gum", "Gomme"), () => { mem.gum = !mem.gum; paint(); })); g.dataset.k = "gum";
+      sure(btn(side, ib("bin", "Tout"), null), () => dev.motionClear(t).catch(() => {})).setAttribute("aria-label", "Effacer toutes les automations de la piste"); const np = Math.ceil(len() / 16); mem.pg = Math.min(mem.pg, np - 1); if (np > 1) pagesMap(np, curve);
       box.innerHTML = ""; bars = Array.from({ length: 16 }, (_, x) => { const b = el("div", "bar" + (x >> 2 & 1 ? " alt" : ""), "<output></output><i></i>"); box.append(b); return b; }); paint();
     };
     // la courbe du réglage choisi, sur tout le motif : c'est elle que montre la carte des mesures
@@ -243,7 +243,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
         const id = +b.dataset.id, ev = M().filter((e) => e.id === id), x = d(id), h = ev.map((e) => { const v = (e.v - x.min) / (x.max - x.min) * 92 + 8; return `<rect x="${e.s}" y="${(100 - v).toFixed(0)}" width="1" height="${v.toFixed(0)}"/>`; }).join(""); press(b, id === mem.id); b.classList.toggle("has", ev.length > 0);
         if (b.h !== n + h) { b.h = n + h; b.firstChild.setAttribute("viewBox", `0 0 ${n} 100`); b.firstChild.innerHTML = h; }
       }
-      const q = (k) => head.querySelector(`[data-k=${k}]`), on = dev.motion[t]?.on ?? true; q("on").lastChild.textContent = on ? "Active" : "Coupée"; press(q("on"), on); if (q("kind").v !== mem.kind) { q("kind").v = mem.kind; q("kind").innerHTML = mem.kind ? ib("one", "Ce pas") : ib("held", "Tenu"); q("kind").setAttribute("aria-label", mem.kind ? "Ce pas seulement" : "Tient jusqu'au suivant"); } press(q("gum"), mem.gum);
+      const q = (k) => head.querySelector(`[data-k=${k}]`), on = dev.motion[t]?.on ?? true; q("on").lastChild.textContent = on ? "Active" : "Coupée"; press(q("on"), on); if (q("kind").v !== mem.kind) { q("kind").v = mem.kind; q("kind").innerHTML = mem.kind ? ib("one", "Ce pas") : ib("held", "Tenu"); q("kind").setAttribute("aria-label", mem.kind ? "Ce pas seulement" : "Tient jusqu'au suivant"); } press(side.firstChild, mem.gum);
       const x = d(mem.id), own = dev.base(t, mem.id); bars.forEach((b, k) => { const i = mem.pg * 16 + k, e = M().find((e) => e.s === i && e.id === mem.id), v = e ? e.v : own; b.classList.toggle("on", !!e); b.classList.toggle("hold", !!e && !e.k); b.classList.toggle("no", i >= len()); b.classList.toggle("h", dev.head[t] === i); b.style.setProperty("--v", (v - x.min) / (x.max - x.min)); b.firstChild.textContent = e ? show(x, v).join("") : ""; }); sync();
     };
     let f = null; const put = (ev, a) => { const r = box.getBoundingClientRect(), x1 = xAt(box, ev), y = cl(1 - (ev.clientY - r.top) / r.height, 0, 1), x0 = a ? a[0] : x1, y0 = a ? a[1] : y, n = Math.max(1, Math.abs(x1 - x0)), q = d(mem.id);

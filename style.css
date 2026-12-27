@@ -308,3 +308,9 @@ header .mi{flex:0 0 46px!important;margin:0!important;padding:0!important;min-he
 /* Mixer : le filtre, sous la reverb. Il vient après Muet et Solo dans la page, les enfants 0 à 3 étant les quatre potards */
 .strip{grid-template-rows:minmax(0,1fr) 37px 37px 37px 44px;gap:4px}.strip .two{order:2}.strip .flt{order:1}.strip .flt output{font-size:17px}.flt.oth::before{display:none}.flt.oth output{color:var(--dim)}
 #say{pointer-events:none}.flt b,.flt output{z-index:1;text-shadow:0 0 3px #000,0 0 5px #000}
+/* Zoom, Effacer, Gomme : une colonne à côté de ce sur quoi ils agissent ; en haut, la carte des mesures prend la place */
+.tl{display:grid;grid-auto-rows:minmax(0,1fr);gap:4px;min-height:0}.tl button{min-height:0;padding:0;display:grid;justify-items:center;align-content:center;gap:3px;font-size:12px;line-height:1;min-width:0;overflow:hidden}.tl .ic{width:20px;height:20px}
+.body.roll{grid-template-columns:42px minmax(0,1fr);column-gap:4px}.roll>:first-child{grid-column:1/-1}.roll>.tl{grid-area:2/1/4/2}.roll>.nums{grid-area:2/2}.roll>.grid{grid-area:3/2}
+.pat.p3{grid-template-columns:42px minmax(0,1fr)}.p3>.fams,.p3>.prm{grid-column:1/-1}
+#sq{flex:1 1 0}#sq .map{flex:1 1 73px;max-width:none}#seq .bar2>#sq{justify-content:flex-end}
+.grid.up::before,.grid.dn::after{position:absolute;left:0;width:52px;height:18px;display:grid;place-items:center;background:var(--k4);color:#0b0d0c;border-radius:5px;font-size:12px;line-height:1;z-index:4;pointer-events:none}.grid.up::before{content:"▲";top:0}.grid.dn::after{content:"▼";bottom:0}

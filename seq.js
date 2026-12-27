@@ -77,11 +77,10 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
     if (zoom === null || n < 2) btn(ib("six", "6 pistes"), () => { six = !six; draw(); }, six);
     if (zoom !== null && n > 1) pagesMap(n);
     else if (n > 1) for (let i = 0; i < n; i++) btn(`${i * 16 + 1}`, () => { mem.pg = i; if (zoom !== null) aim(i * 16); draw(); }, i === mem.pg).setAttribute("aria-label", `Pas ${i * 16 + 1} à ${i * 16 + 16}`);
-    if (zoom !== null && !drum(zoom)) {
-      for (const [h, d, a] of [["▲", 1, "Une octave plus haut"], ["▼", -1, "Une octave plus bas"]]) { const b = btn(h, () => { const q = noteRows(zoom), l = wipe || !head.querySelector(`[data-d="${d}"]`).classList.contains("mo") ? [] : usedOf(zoom, mem.pg * 16, mem.pg * 16 + 16), k = d > 0 ? l.find((x) => x > rows[0].note) : l.findLast((x) => x < rows.at(-1).note); slide(k === undefined ? q.i + d * (wipe ? 4 : 12) : q.all.indexOf(k) + (d > 0 ? 1 : q.n - 2)); }); b.dataset.d = d; b.setAttribute("aria-label", a); }
-      if (!wipe) btn(ib("zoom", "Zoom"), () => { big = !big; top = null; draw(); }, big).setAttribute("aria-label", "Grandes lignes, pour toucher les notes");
-    }
-    if (wipe) btn(ib("bin", "Tout"), () => erase([0, 1, 2, 3, 4, 5])).className = "er"; btn(wipe ? ib("ok", "Fini") : ib("gum", "Effacer"), () => { wipe = !wipe; draw(); }, wipe);
+    // Zoom et Effacer agissent sur le clavier : à côté de lui. Sans clavier (6 pistes), Effacer reste en haut
+    const T = zoom === null ? head : el("div", "tl"), act = (h, f, a) => { const b = btn(h, f, a); T.append(b); return b; }; if (T !== head) body.append(T);
+    if (zoom !== null && !drum(zoom) && !wipe) act(ib("zoom", "Zoom"), () => { big = !big; top = null; draw(); }, big).setAttribute("aria-label", "Grandes lignes, pour toucher les notes");
+    if (wipe) act(ib("bin", "Tout"), () => erase([0, 1, 2, 3, 4, 5])).className = "er"; act(wipe ? ib("ok", "Fini") : ib("gum", "Effacer"), () => { wipe = !wipe; draw(); }, wipe);
     lay(); geo = key(); mix(); sync();
   }
   // la carte des mesures : le motif entier (ou la courbe d'automation), la page en cours, et « Suivre ». src : le dessin
@@ -111,7 +110,8 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
   // les notes d'un synthé, liaisons dépliées : une note longue se voit sur tous ses pas
   let W = null, rf = 0; const roll = () => zoom !== null && tab < 2 && !drum(zoom), all = () => { W = roll() ? notesOf(Array.from({ length: len(zoom) }, (_, i) => dev.steps[zoom][i] || REST), len(zoom)) : null; rows.forEach((_, y) => { for (let x = 0; x < 16; x++) paint(y, x); }); more(); };
   // ▲ ou ▼ allumé : des notes de cette page sont hors de vue
-  function more() { if (!W) return; const v = rows.map((q) => q.note), ns = W.slice(mem.pg * 16, mem.pg * 16 + 16).flatMap((w) => [...w.ns.keys()]); head.querySelector("[data-d='1']")?.classList.toggle("mo", ns.some((n) => n > v[0])); head.querySelector("[data-d='-1']")?.classList.toggle("mo", ns.some((n) => n < v.at(-1))); }
+  // des notes de cette page sont plus haut ou plus bas que la vue : une flèche au bord du clavier, qui ne se touche pas
+  function more() { const v = rows.map((q) => q.note), ns = W ? W.slice(mem.pg * 16, mem.pg * 16 + 16).flatMap((w) => [...w.ns.keys()]) : []; grid.classList.toggle("up", ns.some((n) => n > v[0])); grid.classList.toggle("dn", ns.some((n) => n < v.at(-1))); }
   // NOTES ou FEEL : même écran, seul le cadre change de ligne
   function front(i, seen) { tab = i; [...tb.children].forEach((b, k) => b.setAttribute("aria-pressed", k === i)); pat?.front(i); return seen || dev.loc?.page === FAM.SEQ.pages[i] && !dev.nav ? Promise.resolve() : Promise.resolve(dev.go("SEQ", FAM.SEQ.pages[i])).catch(() => {}); }
   // LANE est sur la page NOTES : l'y remettre avant de choisir
