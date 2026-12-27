@@ -3,15 +3,15 @@
 // Notes : la piste choisie en grille, toutes les voies d'une batterie ou les notes d'un synthé, sous ses quatre réglages.
 // Un tap pose ou retire, un glissé déplace une note ; « 6 pistes » montre les pas de tout le monde.
 // Un motif long se lit par pages de 16 pas : chaque page montre ses notes, un tap y va, et « Suivre » les tourne en lecture.
-import { FAM, P, icon } from "./skiff.js";
+import { ib } from "./icons.js";
+import { FAM, P, icon, LNOTE, laneOf as lane } from "./skiff.js";
 import { nameOf } from "./deck.js";
 import { roll as mini } from "./home.js";
 import { buildPat, mem, moveNotes, notesOf } from "./pat.js";
-const LANES = ["KICK", "SNARE", "CLAP", "CL HAT", "OP HAT", "TOM", "RIM", "BELL"], LNOTE = [36, 38, 39, 42, 46, 45, 37, 56];
+const LANES = ["KICK", "SNARE", "CLAP", "CL HAT", "OP HAT", "TOM", "RIM", "BELL"];
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const SCALES = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 9, 10], [0, 2, 4, 5, 7, 9, 10], [0, 2, 4, 7, 9], [0, 3, 5, 7, 10], [0, 2, 3, 5, 7, 8, 11],
   [0, 1, 3, 5, 7, 8, 10], [0, 2, 4, 6, 7, 9, 11], [0, 1, 3, 5, 6, 8, 10], [0, 2, 3, 5, 7, 9, 11], [0, 3, 5, 6, 7, 10], [0, 2, 4, 6, 8, 10], [0, 1, 3, 4, 6, 7, 9, 10], [0, 2, 3, 5, 6, 8, 9, 11]];
-const lane = (n) => { const i = LNOTE.indexOf(n); return i >= 0 ? i : n === 35 ? 0 : n === 40 ? 1 : n === 44 ? 3 : [41, 43, 47, 48, 50].includes(n) ? 5 : 7; };
 const hits = (s) => s.time ? 0 : s.notes.reduce((m, n) => m | 1 << lane(n), s.hit), name = (n) => NAMES[n % 12] + (Math.floor(n / 12) - 1);
 const REST = { notes: [], time: 2, flags: 0, vel: 100, hit: 0, acc: 0, more: [100, 1, 0, 0, 32, 0] };
 const TABS = FAM.SEQ.pages.map((q) => q.t);
@@ -20,19 +20,15 @@ let wipe = false, tab = 0, six = false, zoom = null, top = null, topT = -1, foll
 // i : la page de SEQ sur le FM-1
 export const setTab = (i) => { tab = Math.max(0, i); };
 
-export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, level }) {
+export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, times, level }) {
   const root = document.getElementById("seq"), drum = (t) => dev.t[t].eng === 10 || dev.t[t].eng === 14, len = (t) => dev.t[t].p[P.SLEN];
   const on = (s) => !!s && s.time !== 2 && (s.time === 1 || s.notes.length > 0 || s.hit > 0);
-  root.innerHTML = ""; const bar = el("div", "bar2"), tb = el("div", "tabs"), head = el("div"), side = el("div", "side"), body = el("div", "body"), foot = el("div", "foot"); let grid = el("div", "grid"), pat = null; head.id = "sq"; bar.append(tb, head);
-  root.append(bar, side, body, foot); foot.hidden = true;
+  root.innerHTML = ""; const bar = el("div", "bar2"), tb = el("div", "tabs"), head = el("div"), body = el("div", "body"), foot = el("div", "foot"); let grid = el("div", "grid"), pat = null; head.id = "sq"; bar.append(tb, head);
+  root.append(bar, body, foot); foot.hidden = true;
   TABS.forEach((n, i) => { const b = el("button", "", `<i>${i + 1}</i>${n}`); b.onclick = () => { if (i < 2 && tab < 2 && !six) return front(i); if (i < 2) six = false; tab = i; draw(); }; tb.append(b); });
   let cells = [], rows = [], geo = "", big = false, late = true, born = 0, map = null; six = false; if (dev.cur < len(dev.sel)) { mem.sel = [dev.cur, dev.cur]; mem.pg = dev.cur >> 4; topT = dev.sel; top = null; big = false; born = performance.now(); }        // big : douze lignes hautes, pour le doigt
   // au contact du doigt, sans attendre qu'il se lève ; le clic ne sert qu'au clavier
   const press = (b, f) => { b.onpointerdown = f; b.onclick = (ev) => { if (!ev.detail) f(); }; };
-  const labs = dev.t.map((t, i) => {
-    const r = el("div", "lab"); r.style.setProperty("--c", col[i]); const m = el("button", "mu");
-    press(m, () => wipe && tab < 2 ? erase([i]) : dev.toggle(i).catch(() => {})); r.append(m); side.append(r); return [r, m];
-  });
   // les lignes d'un synthé : tous les demi-tons, comme sur le FM-1. La vue s'ouvre pour contenir toutes les notes du motif,
   // et reste où le doigt l'a mise (top : la note du haut ; null : elle suit les notes). « Effacer » ne liste que les notes posées
   const KEYS = Array.from({ length: 116 }, (_, i) => i + 12), BLACK = [1, 3, 6, 8, 10], MAX = 36;
@@ -71,7 +67,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   }
   function draw() {
     pat?.off(); pat = null; [...tb.children].forEach((b, i) => b.setAttribute("aria-pressed", i === tab)); foot.hidden = true; body.innerHTML = ""; body.className = "body"; root.classList.toggle("song", tab === 4);
-    const q = FAM.SEQ.pages[tab]; if (dev.loc?.page !== q) dev.go("SEQ", q); if (topT !== dev.sel) { topT = dev.sel; top = null; big = false; born = performance.now(); mem.pg = 0; mem.sel = [0, 0]; } map = null;
+    const q = FAM.SEQ.pages[tab]; if (dev.loc?.page !== q && !dev.eu?.hand) dev.go("SEQ", q); if (topT !== dev.sel) { topT = dev.sel; top = null; big = false; born = performance.now(); mem.pg = 0; mem.sel = [0, 0]; } map = null;
     const o = { foot, head, el, say, drag, fader, pick, times, level, col, scales: SCALES, lanes: LANES, name, hits, drum }; zoom = six ? null : dev.sel;
     if (tab > 1) { dev.stepsOn = null; cells = []; rows = []; zoom = dev.sel; const area = el("div"); body.append(area); pat = buildPat(dev, tab, { area, ...o }); geo = key(); return mix(); }
     const n = Math.max(1, Math.ceil(Math.max(...(zoom === null ? dev.t.map((_, i) => len(i)) : [len(zoom)])) / 16)); mem.pg = Math.min(mem.pg, n - 1);
@@ -79,15 +75,15 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
     dev.watchSteps(zoom === null ? [mem.pg * 16, mem.pg * 16 + 16] : [0, len(zoom)], zoom ?? 0);
     if (zoom !== null) { if (mem.sel.some((i) => i >= len(zoom))) mem.sel = [0, 0]; pat = buildPat(dev, tab, { area, ...o, foot: el("div"), head: el("div"), grid: { page: () => { if (performance.now() - born > 1500) pause(); draw(); }, marks, front, lane: laneTo } }); strip(nums); }
     head.innerHTML = ""; const btn = (h, f, a) => { const b = el("button", "", h); b.onclick = f; if (a !== undefined) b.setAttribute("aria-pressed", a); head.append(b); return b; };
-    if (zoom === null || n < 2) btn("6<br>pistes", () => { six = !six; draw(); }, six);
+    if (zoom === null || n < 2) btn(ib("six", "6 pistes"), () => { six = !six; draw(); }, six);
     if (zoom !== null && n > 1) { map = el("div", "map"); map.style.setProperty("--n", n); map.style.setProperty("--c", col[zoom]); map.innerHTML = '<svg preserveAspectRatio="none" aria-hidden="true"></svg><u></u>' + Array.from({ length: n }, (_, i) => `<button aria-label="Pas ${i * 16 + 1} à ${i * 16 + 16}">${i * 16 + 1}</button>`).join(""); head.append(map);
-      [...map.querySelectorAll("button")].forEach((b, i) => press(b, () => { pause(); aim(i * 16); turn(i); })); const f = btn("Suivre", () => { follow = !follow; heads(); sync(); }, follow); f.className = "fol"; map.sig = ""; }
+      [...map.querySelectorAll("button")].forEach((b, i) => press(b, () => { pause(); aim(i * 16); turn(i); })); const f = btn(ib("follow", "Suivre"), () => { follow = !follow; heads(); sync(); }, follow); f.className = "fol"; map.sig = ""; }
     else if (n > 1) for (let i = 0; i < n; i++) btn(`${i * 16 + 1}`, () => { mem.pg = i; if (zoom !== null) aim(i * 16); draw(); }, i === mem.pg).setAttribute("aria-label", `Pas ${i * 16 + 1} à ${i * 16 + 16}`);
     if (zoom !== null && !drum(zoom)) {
       for (const [h, d, a] of [["▲", 1, "Une octave plus haut"], ["▼", -1, "Une octave plus bas"]]) { const b = btn(h, () => { const q = noteRows(zoom), l = wipe || !head.querySelector(`[data-d="${d}"]`).classList.contains("mo") ? [] : usedOf(zoom, mem.pg * 16, mem.pg * 16 + 16), k = d > 0 ? l.find((x) => x > rows[0].note) : l.findLast((x) => x < rows.at(-1).note); slide(k === undefined ? q.i + d * (wipe ? 4 : 12) : q.all.indexOf(k) + (d > 0 ? 1 : q.n - 2)); }); b.dataset.d = d; b.setAttribute("aria-label", a); }
-      if (!wipe) btn("Zoom", () => { big = !big; top = null; draw(); }, big).setAttribute("aria-label", "Grandes lignes, pour toucher les notes");
+      if (!wipe) btn(ib("zoom", "Zoom"), () => { big = !big; top = null; draw(); }, big).setAttribute("aria-label", "Grandes lignes, pour toucher les notes");
     }
-    if (wipe) btn("Tout effacer", () => erase([0, 1, 2, 3, 4, 5])).className = "er"; btn(wipe ? "Fini" : "Effacer", () => { wipe = !wipe; draw(); }, wipe);
+    if (wipe) btn(ib("bin", "Tout"), () => erase([0, 1, 2, 3, 4, 5])).className = "er"; btn(wipe ? ib("ok", "Fini") : ib("gum", "Effacer"), () => { wipe = !wipe; draw(); }, wipe);
     lay(); geo = key(); mix(); sync();
   }
   let names = [], bandE = null, ls = 0;      // bandE : le cadre de la voie choisie
@@ -219,7 +215,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   };
   let old = [];
   const heads = () => { if (tab > 1) return; if (map) { const h = dev.head[zoom]; if (follow && dev.playing && h >= 0 && h >> 4 !== mem.pg && !fing.size) return turn(h >> 4); sync(); } old.forEach((e) => e.classList.remove("h")); old = []; rows.forEach((r, y) => { const x = dev.head[r.t] - mem.pg * 16; if (x >= 0 && x < 16) { cells[y][x].classList.add("h"); old.push(cells[y][x]); } }); marks(); };
-  const mix = () => { if (key() !== geo) { if (tab < 2) return draw(); geo = key(); } pat?.mix(); latch(); labs.forEach(([r, m], i) => { r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); const er = wipe && tab < 2; m.classList.toggle("er", er); if (er) { m.textContent = "Effacer"; m.setAttribute("aria-label", `Effacer la piste ${i + 1}`); return; } m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
+  const mix = () => { if (key() !== geo) { if (tab < 2) return draw(); geo = key(); } pat?.mix(); latch(); spk(); launch(); };
   // l'arpège tenu par HOLD joue sans rien écrire dans le motif : le dire là où l'on cherche ses notes, et pouvoir l'arrêter
   const held = (t) => dev.t[t].p[P.AMODE] > 0 && dev.t[t].p[P.AHOLD] > 0; let tags = "";
   function latch() {
@@ -231,5 +227,5 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   }
   const st = ({ detail: { t, i } }) => { if (tab > 1) return; if (roll()) { if (t === zoom) rf ||= requestAnimationFrame(() => { rf = 0; if (roll()) { if (!fing.size && lost()) lay(); else all(); marks(); latch(); sync(); } }); return; } if (i >> 4 !== mem.pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
   dev.addEventListener("step", st); dev.addEventListener("head", heads); const gl = () => { pat?.mix(); marks(); }; dev.addEventListener("glane", gl); dev.addEventListener("play", started); draw();
-  return { off() { pat?.off(); clearTimeout(ls); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); dev.removeEventListener("play", started); cancelAnimationFrame(rf); }, mix, track(i) { if (six && tab < 2) { six = false; if (dev.sel === i) draw(); } }, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; if (o < 2 && i < 2 && i >= 0 && !six) { if (i !== o) front(i, true); return; } setTab(i); if (o !== tab) draw(); } };
+  return { wiping: () => wipe && tab < 2, wipe(i) { if (!wipe || tab > 1) return false; erase([i]); return true; }, off() { pat?.off(); clearTimeout(ls); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); dev.removeEventListener("play", started); cancelAnimationFrame(rf); }, mix, track(i) { if (six && tab < 2) { six = false; if (dev.sel === i) draw(); } }, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; if (o < 2 && i < 2 && i >= 0 && !six) { if (i !== o) front(i, true); return; } setTab(i); if (o !== tab) draw(); } };
 }

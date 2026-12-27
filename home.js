@@ -20,11 +20,11 @@ export function roll(steps, len, kit) {
 export function buildHome(p, { dev, el, COL, drag, keys, level, pick, paint, cont, dead, say }) {
   const H = el("div", "ov"), on = (n, f) => { dev.addEventListener(n, f); offs.push(() => dev.removeEventListener(n, f)); }, offs = []; p.append(H);
   const rows = dev.t.map((_, i) => {
-    const r = el("div", "or", '<button class="rl"><svg preserveAspectRatio="none" aria-hidden="true"></svg><i></i><span></span></button><div class="t ol"><output></output></div><button>Muet</button><button>Solo</button><button class="rs">Reset</button>'), [b, v, m, s, z] = r.children;
-    r.style.setProperty("--c", COL[i]); b.setAttribute("aria-label", `Choisir la piste ${i + 1}`); v.setAttribute("aria-label", `Volume de la piste ${i + 1}`); m.setAttribute("aria-label", `Muet, piste ${i + 1}`); s.setAttribute("aria-label", `Solo, piste ${i + 1}`);
-    b.onclick = () => { if (dev.sel !== i) dev.select(i).catch(() => {}); }; m.onclick = () => dev.toggle(i).catch(() => {}); s.onclick = () => dev.solo(i).catch(() => {});
+    const r = el("div", "or", '<button class="rl"><svg preserveAspectRatio="none" aria-hidden="true"></svg><i></i><span></span></button><div class="t ol"><output></output></div><button>Solo</button><button class="rs">Reset</button>'), [b, v, s, z] = r.children;
+    r.style.setProperty("--c", COL[i]); b.setAttribute("aria-label", `Choisir la piste ${i + 1}`); v.setAttribute("aria-label", `Volume de la piste ${i + 1}`); s.setAttribute("aria-label", `Solo, piste ${i + 1}`);
+    b.onclick = () => { if (dev.sel !== i) dev.select(i).catch(() => {}); }; s.onclick = () => dev.solo(i).catch(() => {});
     z.setAttribute("aria-label", `Réinitialiser la piste ${i + 1}`); z.onclick = () => reset(i);
-    drag(v, () => dev.t[i].p[0], (a, dx) => { dev.level(i, a + dx * 127); mix(); }); keys(v, (x, y) => { dev.level(i, dev.t[i].p[0] + x + y); mix(); }); H.append(r); return { r, b, v, m, s, sig: "" };
+    drag(v, () => dev.t[i].p[0], (a, dx) => { dev.level(i, a + dx * 127); mix(); }); keys(v, (x, y) => { dev.level(i, dev.t[i].p[0] + x + y); mix(); }); H.append(r); return { r, b, v, s, sig: "" };
   });
   const len = (i) => Math.max(1, dev.t[i].p[P.SLEN]);
   const draw = (i) => {
@@ -34,7 +34,7 @@ export function buildHome(p, { dev, el, COL, drag, keys, level, pick, paint, con
   const head = () => rows.forEach((o, i) => { const h = dev.head[i]; o.b.children[1].hidden = h < 0; o.b.style.setProperty("--h", h); });
   const mix = () => rows.forEach((o, i) => {
     const l = dev.t[i].p[0], solo = dev.solos.has(i); o.v.style.setProperty("--v", l / 127); o.v.firstChild.textContent = show(dev.dsc(P.LEVEL), l).join(" ").trim();
-    o.r.classList.toggle("off", dev.mute[i]); o.r.classList.toggle("sel", i === dev.sel); o.m.classList.toggle("wait", !!dev.staged[i]); o.m.setAttribute("aria-pressed", dev.mute[i] && !dev.solos.size); o.s.setAttribute("aria-pressed", solo); draw(i);
+    o.r.classList.toggle("off", dev.mute[i]); o.r.classList.toggle("sel", i === dev.sel); o.s.setAttribute("aria-pressed", solo); draw(i);
   });
   let rq = 0; const soon = () => { rq ||= requestAnimationFrame(() => { rq = 0; rows.forEach((_, i) => draw(i)); }); };
   on("step", soon); on("head", head);

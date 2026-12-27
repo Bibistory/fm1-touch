@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Les cinq pages de SEQ, sur la piste choisie : les quatre réglages de NOTES (la grille est dans seq.js), FEEL,
 // PATTERN et les outils de SEQ tenu, AUTOMATION, SONG et les scènes de ARP tenu.
-import { E, F, FAM, P, TOOLS, show } from "./skiff.js";
+import { roll } from "./home.js";
+import { ib, ico } from "./icons.js";
+import { E, F, FAM, P, show } from "./skiff.js";
 const COND = ["Toujours", "Fill", "Sauf fill", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4"], GATES = [32, 64, 95];
 const cl = (v, a, b) => Math.min(b, Math.max(a, v)), RC = { 1: "Rien à faire ici.", 2: "Fait, mais sans son automation.", 3: "Arrête la lecture d'abord.", 4: "La réserve de motifs est pleine.", 5: "Le FM-1 n'a pas pu enregistrer." };
 export const mem = { pg: 0, sel: [0, 0], id: null, kind: 1, gum: false, fk: 0, edit: false, cell: [0, 0], store: false, eu: { h: 4, n: 16, r: 0 } };
@@ -111,51 +113,97 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     if (mem.sel.some((i) => i >= len())) mem.sel = [0, 0]; dev.readMotion(t).catch(() => {}); on("step", (e) => { if (e.detail.t === t) soon(); }); on("motion", soon); front(F);
   }
 
-  // --- PATTERN : longueur, division, swing, gate, sens ; et les outils
+  // --- PATTERN. En haut, toujours ce que règlent les potards ; dessous, le motif en grand et ses outils (ceux de SEQ tenu)
   function motif() {
-    const D = drum(t), box = el("section", "apg act"), prev = el("div", "prev"), low = el("section", "apg low"), T = el("div", "tools"); area.className = "pat p2 arps"; area.append(box, prev, low); let marks = [], n0 = 0, u = null;
-    level(box, P.SLEN, [16, 32, 48, 64].map((n) => [String(n), n])); times(box, P.SDIV, ["1/4", "1/8", "8T", "1/16", "16T", "1/32"], 3); level(box, P.SSWING); level(box, P.SGATE); [...box.children].forEach((e, k) => { e.dataset.k = k; });
-    pick(low, P.DIR, 2); low.append(T); on("knob", ({ detail: { k } }) => { const q = dev.eu ? T : box; if (k < 4) { hot(q.children[k]); } });
-    const busy = () => { T.classList.toggle("busy", dev.tooling && !dev.eu); if (u) { const e = dev.hist.past.at(-1); u.disabled = !e?.fw || e.t !== t; } }, run = async (f) => { if (dev.tooling && !dev.eu) return; if (!dev.panel) return say("Il faut Skiff 2.7 ou plus pour les outils."); try { await f(); } catch { /* câble */ } busy(); };
-    const lanesRow = () => { if (!D) return; const L = el("div", "lrow"); lanes.forEach((n, l) => { const b = btn(L, n, () => { dev.pickTo("glane", l); [...L.children].forEach((x, k) => press(x, k === l)); }); press(b, l === dev.glane); }); T.append(L); };
+    const D = drum(t), box = el("section", "apg act"), pic = el("section", "ptp"), T = el("section", "tools"); area.className = "pat pt"; area.append(box, pic, T); let n0 = 0, sc = null, sig = "", q = [];      // sc : la voie visée, ou null pour tout le motif
+    const busy = () => T.classList.toggle("busy", dev.tooling && !dev.eu), run = async (f) => { if (dev.tooling && !dev.eu) return; if (!dev.panel) return say("Il faut Skiff 2.7 ou plus pour les outils."); try { await f(); } catch { /* câble */ } busy(); };
+    on("knob", ({ detail: { k } }) => { if (k < 4) hot(box.children[k]); });
+    // le dessin : les huit voies d'une batterie, toujours les mêmes lignes ; les notes d'un synthé à leur hauteur
+    pic.innerHTML = `<div class="ptl"></div><button class="shf" aria-label="Décaler d'un pas à gauche">${ico("left")}</button><div class="ptg"><svg preserveAspectRatio="none" aria-hidden="true"></svg><u></u></div><button class="shf" aria-label="Décaler d'un pas à droite">${ico("right")}</button>`;
+    const [L, l0, g, r0] = pic.children, [svg, hd] = g.children; l0.onclick = () => run(() => dev.tool(2)); r0.onclick = () => run(() => dev.tool(3)); pic.classList.toggle("dr", D);
+    if (D) {
+      lanes.forEach((n, l) => btn(L, n, () => aim(sc === l ? null : l)));
+      g.onclick = (ev) => { const r = g.getBoundingClientRect(), l = cl(Math.floor((ev.clientY - r.top) / r.height * 8), 0, 7); aim(sc === l ? null : l); };
+    }
+    const aim = (l) => { if (dev.eu || dev.tooling) return; sc = l; plain(); paint(); };
+    // le sens de lecture, sous le dessin
+    pick(pic, P.DIR, 4); [...pic.lastChild.querySelectorAll("button")].forEach((b, i) => b.insertAdjacentHTML("afterbegin", ico(["fwd", "back", "ping", "dice"][i])));
+    const knobs = () => { box.innerHTML = ""; level(box, P.SLEN, [16, 32, 48, 64].map((n) => [String(n), n])); times(box, P.SDIV, ["1/4", "1/8", "8T", "1/16", "16T", "1/32"], 3); level(box, P.SSWING); level(box, P.SGATE); [...box.children].forEach((e, k) => { e.dataset.k = k; }); };
     const plain = () => {
-      T.innerHTML = ""; T.className = "tools" + (D ? " dr" : ""); low.classList.remove("act", "eut"); box.classList.add("act"); const G = el("div", "tg"); lanesRow(); T.append(G);
-      for (const [n, k, w] of TOOLS) if (!w || D) btn(G, n, () => run(() => dev.tool(k, w === "lane" ? dev.glane : undefined)), w === "lane" ? "ln" : "");
-      btn(G, "Euclide…", euclid); u = btn(G, "Annuler", () => run(() => dev.hist.step(-1)), "un"); busy();
+      T.innerHTML = ""; T.className = "tools" + (D ? " dr" : "") + (sc !== null ? " one" : ""); area.classList.remove("eut"); pic.classList.toggle("aim", sc !== null); [...L.children].forEach((b, l) => press(b, l === sc));
+      if (D) { const s = el("div", "scp"); press(btn(s, "Tout le kit", () => aim(null)), sc === null); press(btn(s, sc === null ? "Une voix" : lanes[sc], () => sc === null ? aim(dev.glane) : 0), sc !== null); T.append(s); }
+      const G = el("div", "tg"), tool = (i, n, k, c = "") => { const b = btn(G, ib(i, n), () => run(async () => { const l = sc ?? undefined; await dev.tool(k, l); if (l !== undefined) dev.glane = l; }), c); b.setAttribute("aria-label", sc === null ? n : `${n} ${lanes[sc]}`); }, eu = (c = "") => btn(G, ib("euclid", "Euclide"), euclid, c); T.append(G);
+      if (sc !== null) { tool("fill", "Remplir", 10); tool("dice", "Hasard", 11); tool("rev", "Inverser", 9); eu("w2"); tool("bin", "Vider", 8, "rd"); }
+      else { tool("x2", "Doubler", 12); tool("half", "Moitié", 13); tool("rev", "Inverser", 1); tool("vary", "Varier", 5); tool("dice", "Hasard", 4); if (D) { tool("beat", "Rythme", 6); eu("w2"); } else eu(); tool("bin", "Vider", 0, "rd" + (D ? "" : " w3")); }
+      busy();
     };
+    // Euclide : les potards 1 à 3 règlent alors coups, pas et rotation ; le cercle montre la répartition
     const euclid = () => run(async () => {
-      const e = mem.eu; e.n = Math.min(e.n, len()); e.h = Math.min(e.h, e.n); e.r %= e.n; if (!await dev.euOpen(D ? dev.glane : undefined, [e.h, e.n, e.r])) return;
-      u = null; T.innerHTML = ""; T.className = "tools eu"; low.classList.add("act", "eut"); box.classList.remove("act"); const q = [], row = (label, get, set, max) => { let s0; q.push(tile(T, label, () => { s0 = get(); return s0; }, (s, d) => { set(cl(Math.round(s + d * Math.max(8, max())), 0, max())); e.h = Math.min(e.h, e.n); e.r %= e.n; dev.euSet([e.h, e.n, e.r]); q.forEach((f) => f()); }, () => [get() / Math.max(1, max()), get()])); };
-      row("Coups", () => e.h, (v) => { e.h = v; }, () => e.n); row("Sur", () => e.n, (v) => { e.n = Math.max(1, v); }, len); row("Rotation", () => e.r, (v) => { e.r = v; }, () => e.n - 1);
-      const end = (ok) => () => run(async () => { await dev.euClose(ok); plain(); }); const E = el("div", "ends"); btn(E, "Valider", end(true), "ok"); btn(E, "Abandonner", end(false)); T.append(E); [...T.children].forEach((e, k) => { if (k < 3) e.dataset.k = k; }); q.forEach((f) => f());
+      const e = mem.eu, lane = D ? sc ?? dev.glane : undefined; e.n = Math.min(e.n, len()); e.h = Math.min(e.h, e.n); e.r %= e.n; if (!await dev.euOpen(lane, [e.h, e.n, e.r])) return;
     });
-    offs.push(() => { if (dev.eu) dev.euClose(true).catch(() => {}); });
-    paint = () => { if (n0 !== len()) { n0 = len(); prev.innerHTML = ""; marks = Array.from({ length: n0 }, (_, i) => { const m = el("i", i % 16 === 0 ? "b" : ""); prev.append(m); return m; }); for (let i = 0; i < n0; i++) if (!S()[i]) dev.readStep(t, i).catch(() => {}); }
-      const ns = S().slice(0, n0).flatMap((s) => s && s.time === 0 ? s.notes : []), lo = Math.min(...ns), hi = Math.max(...ns);
-      marks.forEach((m, i) => { const s = S()[i], o = !!s && s.time !== 2 && (s.time === 1 || s.notes.length || s.hit); m.classList.toggle("on", !!o); m.classList.toggle("h", dev.head[t] === i); m.style.setProperty("--h", !o ? 0 : D ? lanes.filter((_, l) => hits(s) >> l & 1).length / 3 : s.time === 1 ? .15 : hi > lo ? .25 + .75 * (s.notes[0] - lo) / (hi - lo) : .6); }); };
-    on("step", soon); on("head", soon); on("tool", busy); on("hist", busy); plain(); paint(); if (!dev.tooling) dev.reread().catch(() => {});
+    // ses trois réglages prennent la place des quatre autres, tant qu'il est ouvert, d'ici ou du FM-1 (hand : alors c'est lui qui le referme)
+    let open = false; const euOn = () => {
+      const E = dev.eu; if (!E) { if (open) { open = false; sc = null; knobs(); plain(); paint(); } return; }
+      const e = mem.eu; if (E.to) [e.h, e.n, e.r] = E.to; if (D) { sc = E.lane; pic.classList.add("aim"); [...L.children].forEach((b, l) => press(b, l === sc)); }
+      if (!open) {
+        open = true; area.classList.add("eut"); box.innerHTML = ""; q = []; T.innerHTML = ""; T.className = "tools eu"; T.append(el("div", "circ"));
+        const row = (label, get, set, max) => { q.push(tile(box, label, get, (s, d) => { if (dev.eu?.hand) return; set(cl(Math.round(s + d * Math.max(8, max())), 0, max())); e.h = Math.min(e.h, e.n); e.r %= e.n; dev.euSet([e.h, e.n, e.r]); }, () => [get() / Math.max(1, max()), get()], true)); };
+        row("COUPS", () => e.h, (v) => { e.h = v; }, () => e.n); row("SUR", () => e.n, (v) => { e.n = Math.max(1, v); }, len); row("ROTATION", () => e.r, (v) => { e.r = v; }, () => e.n - 1);
+        const end = (ok) => () => run(() => dev.euClose(ok).then(euOn)), A = el("div", "ends"); if (E.hand) A.innerHTML = "<p>Relâche SEQ : gardé<br>OCT− : abandonné</p>"; else { btn(A, ib("ok", "Valider"), end(true), "ok"); btn(A, "Abandonner", end(false)); } box.append(A); [...box.children].forEach((x, k) => { if (k < 3) x.dataset.k = k; });
+      }
+      q.forEach((f) => f()); T.firstChild.innerHTML = circle(e) + `<b>${e.h}<i>/${e.n}</i></b>`; soon();
+    }; on("eu", euOn);
+    offs.push(() => { if (dev.eu && !dev.eu.hand) dev.euClose(true).catch(() => {}); });
+    paint = () => {
+      if (n0 !== len()) { n0 = len(); g.style.setProperty("--n", n0); for (let i = 0; i < n0; i++) if (!S()[i]) dev.readStep(t, i).catch(() => {}); }
+      let h = ""; for (let i = 0; i < n0; i += 4) h += `<rect class="${i % 16 ? "q" : "m"}" x="${i}" y="0" width="${Math.min(4, n0 - i)}" height="100"/>`;
+      if (D) for (let i = 0; i < n0; i++) { const s = S()[i], m = s && s.time !== 2 ? hits(s) : 0; for (let l = 0; l < 8; l++) if (m >> l & 1) h += `<rect class="n${sc === null || sc === l ? "" : " o"}" x="${i + .08}" y="${l * 12.5 + 1.2}" width=".84" height="10"/>`; }
+      else h += roll(S(), n0, false)[0].replaceAll("<rect", '<rect class="n"');
+      if (h !== sig) { sig = h; svg.setAttribute("viewBox", `0 0 ${n0} 100`); svg.innerHTML = h; } const p = dev.head[t]; hd.hidden = p < 0; hd.style.setProperty("--h", p);
+    };
+    on("step", soon); on("head", soon); on("tool", busy); knobs(); plain(); paint(); euOn(); if (!dev.tooling) dev.reread().catch(() => {});
+  }
+  // la répartition d'Euclide, comme la calcule Skiff à l'oreille : coups pleins, silences creux, départ en haut
+  function circle(e) {
+    const on = (i) => { const k = ((i - e.r) % e.n + e.n) % e.n; return k * e.h % e.n < e.h; }, at = (i) => { const a = i / e.n * 2 * Math.PI - Math.PI / 2; return [50 + 41 * Math.cos(a), 50 + 41 * Math.sin(a)].map((v) => v.toFixed(1)); }, r = Math.min(6, 110 / e.n), hit = Array.from({ length: e.n }, (_, i) => i).filter(on);
+    return `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="41" class="rg"/>${hit.length > 1 ? `<polygon points="${hit.map((i) => at(i).join()).join(" ")}"/>` : ""}${Array.from({ length: e.n }, (_, i) => `<circle cx="${at(i)[0]}" cy="${at(i)[1]}" r="${r.toFixed(1)}" class="${on(i) ? "hit" : ""}"/>`).join("")}</svg>`;
   }
 
-  // --- Auto : dessiner la valeur d'un réglage, pas par pas
+  // --- Auto : tous les réglages rangés par famille en haut, le dessin pas par pas dessous
   function auto() {
-    const chips = el("div", "chips"), box = el("div", "draw"); area.append(chips, box); let bars = [];
-    const pe = dev.pe, pre = (id) => id >= pe && id < pe + 8 ? "" : id >= 1 && id <= 8 ? "ENV " : id >= 9 && id <= 16 ? "LFO " : id >= 97 && id <= 100 ? "ENV2 " : id >= 121 && id <= 125 ? "INS " : "";
+    const chips = el("div", "prm"), box = el("div", "draw"); area.append(chips, box); let bars = [];
+    const pe = dev.pe, fam = (id) => id >= pe && id < pe + 8 ? "SON" : id >= 1 && id <= 8 ? "ENV" : id >= 9 && id <= 16 ? "LFO" : id >= 97 && id <= 100 ? "ENV 2" : id >= 121 && id <= 125 ? "INSERT" : id >= 33 && id <= 36 ? "FX" : "PISTE";
     const d = (id) => id >= pe && id < pe + 8 ? dev.edesc.get(id - pe) : dev.desc.get(id), ok = (id) => { const x = d(id); return !!x && x.max > x.min && x.label && x.label[0] !== "-"; };
-    const label = (id) => id === P.SGATE ? "Longueur" : pre(id) + d(id).label;
-    const eng = Array.from({ length: 8 }, (_, k) => pe + k), base = [...eng, 0, 39, 1, 2, 3, 4, 9, 10, 11, 12, 33, 34, 35, 36, P.GLIDE, P.SGATE, 122, 123, 124, 125], M = () => dev.motion[t]?.ev || [];
-    const ids = () => { const used = [...new Set(M().map((e) => e.id))]; return [...used.filter((i) => !base.includes(i)), ...base].filter((i, k, a) => ok(i) && a.indexOf(i) === k); };
-    if (mem.id === null || !ok(mem.id)) mem.id = ids()[0];
+    const label = (id) => id === P.SGATE ? "GATE" : d(id).label, val = (id, v) => show(d(id), v).join(" ").trim();
+    // trois lignes de dix, chacun toujours à la même place ; ce qui a de l'automation sans être dans la liste va au bout
+    const rows3 = [[...Array.from({ length: 8 }, (_, k) => pe + k), 0, 39], [1, 2, 3, 4, 9, 10, 11, 12, P.GLIDE, P.SGATE], [33, 34, 35, 36, 122, 123, 124, 125]], base = rows3.flat(), M = () => dev.motion[t]?.ev || [];
+    const more = () => [...new Set(M().map((e) => e.id))].filter((i) => !base.includes(i) && ok(i));
+    if (mem.id === null || !ok(mem.id)) mem.id = base.find(ok);
+    const wipeOne = (id) => { shut(); const l = M().filter((e) => e.id === id); if (!l.length) return; for (const e of l) dev.motionSet(t, e.s, e.id, null); say(`${label(id)} : automation effacée, le potard reprend la main (${val(id, dev.base(t, id))}).`); };
+    // la bulle : ce que l'effacement va faire, sous la case touchée
+    let pop = null; const shut = () => { pop?.remove(); pop = null; }, ask = (id, c) => { shut(); pop = el("button", "pop", `${ico("bin")}<span>Effacer ${label(id)}<small>retour au potard : ${val(id, dev.base(t, id))}</small></span>`); const a = area.getBoundingClientRect(), r = c.getBoundingClientRect(); pop.style.left = `${cl(r.left - a.left + r.width / 2 - 110, 0, a.width - 220)}px`; pop.style.top = `${r.bottom - a.top + 5}px`; pop.onclick = () => wipeOne(id); area.append(pop); };
+    area.addEventListener("pointerdown", (ev) => { if (pop && !ev.target.closest(".pop")) { shut(); if (ev.target.closest(".draw")) ev.stopPropagation(); } }, true); offs.push(shut);
+    const cell = (id) => {
+      const b = el("button", "", `<svg preserveAspectRatio="none" aria-hidden="true"></svg><b>${label(id)}</b>`); b.dataset.id = id; b.dataset.f = fam(id); let f = null; const has = () => b.classList.contains("has"), choose = () => { mem.id = id; paint(); };
+      b.onpointerdown = (ev) => { if (f) return; b.setPointerCapture(ev.pointerId); f = { id: ev.pointerId, y: ev.clientY, x: ev.clientX, was: mem.id === id, d: 0, m: 0 }; choose(); };
+      b.onpointermove = (ev) => { if (f?.id !== ev.pointerId) return; f.d = ev.clientY - f.y; f.m = Math.max(f.m, Math.hypot(f.d, ev.clientX - f.x)); if (!has()) return; b.style.transform = f.d > 8 ? `translateY(${Math.min(44, f.d)}px)` : ""; b.classList.toggle("del", f.d > 34); };
+      b.onpointerup = b.onpointercancel = (ev) => { if (f?.id !== ev.pointerId) return; const g = f; f = null; b.style.transform = ""; b.classList.remove("del"); if (ev.type === "pointercancel" || !has()) return; if (g.d > 34) wipeOne(id); else if (g.was && g.m < 10) ask(id, b); };
+      b.onclick = (ev) => { if (!ev.detail) mem.id === id && has() ? ask(id, b) : choose(); }; return b;
+    };
     const draw = () => {
-      head.innerHTML = ""; const o = btn(head, "", () => { const m = dev.motion[t]; dev.motionOp(t, [1, +!(m?.on)]).catch(() => {}); }); o.dataset.k = "on";
-      const k = quick(btn(head, "", () => { mem.kind ^= 1; paint(); })); k.dataset.k = "kind"; const g = quick(btn(head, "Gomme", () => { mem.gum = !mem.gum; paint(); })); g.dataset.k = "gum";
-      sure(btn(head, "Vider ce réglage", null), () => { for (const e of M().filter((e) => e.id === mem.id)) dev.motionSet(t, e.s, e.id, null); }); sure(btn(head, "Tout vider", null), () => dev.motionClear(t).catch(() => {})); pages(draw);
+      head.innerHTML = ""; const o = quick(btn(head, ib("power", ""), () => { const m = dev.motion[t]; dev.motionOp(t, [1, +!(m?.on)]).catch(() => {}); })); o.dataset.k = "on";
+      const k = quick(btn(head, "", () => { mem.kind ^= 1; paint(); })); k.dataset.k = "kind"; const g = quick(btn(head, ib("gum", "Gomme"), () => { mem.gum = !mem.gum; paint(); })); g.dataset.k = "gum";
+      sure(btn(head, ib("bin", "Tout"), null), () => dev.motionClear(t).catch(() => {})).setAttribute("aria-label", "Effacer toutes les automations de la piste"); pages(draw);
       box.innerHTML = ""; bars = Array.from({ length: 16 }, (_, x) => { const b = el("div", "bar" + (x >> 2 & 1 ? " alt" : ""), "<output></output><i></i>"); box.append(b); return b; }); paint();
     };
     let list = "";
     paint = () => {
-      const l = ids(), used = new Set(M().map((e) => e.id)), key = l.join(); if (key !== list) { list = key; chips.innerHTML = ""; for (const id of l) { const b = btn(chips, label(id), () => { mem.id = id; paint(); }); b.dataset.id = id; } }
-      for (const b of chips.children) { press(b, +b.dataset.id === mem.id); b.classList.toggle("has", used.has(+b.dataset.id)); }
-      const q = (k) => head.querySelector(`[data-k=${k}]`), on = dev.motion[t]?.on ?? true; q("on").textContent = on ? "Active" : "Coupée"; press(q("on"), on); q("kind").textContent = mem.kind ? "Ce pas seulement" : "Tient jusqu'au suivant"; press(q("gum"), mem.gum);
+      const ex = more(), key = [...base.map(ok), ...ex].join(); if (key !== list) { list = key; chips.innerHTML = ""; chips.style.setProperty("--n", Math.max(10, 8 + ex.length)); rows3.forEach((l, y) => [...l, ...(y === 2 ? ex : [])].forEach((id, x) => { if (!ok(id)) return; const b = cell(id); b.style.gridArea = `${y + 1}/${x + 1}`; chips.append(b); })); }
+      const n = len(); for (const b of chips.children) {
+        const id = +b.dataset.id, ev = M().filter((e) => e.id === id), x = d(id), h = ev.map((e) => { const v = (e.v - x.min) / (x.max - x.min) * 92 + 8; return `<rect x="${e.s}" y="${(100 - v).toFixed(0)}" width="1" height="${v.toFixed(0)}"/>`; }).join(""); press(b, id === mem.id); b.classList.toggle("has", ev.length > 0);
+        if (b.h !== n + h) { b.h = n + h; b.firstChild.setAttribute("viewBox", `0 0 ${n} 100`); b.firstChild.innerHTML = h; }
+      }
+      const q = (k) => head.querySelector(`[data-k=${k}]`), on = dev.motion[t]?.on ?? true; q("on").lastChild.textContent = on ? "Active" : "Coupée"; press(q("on"), on); if (q("kind").v !== mem.kind) { q("kind").v = mem.kind; q("kind").innerHTML = mem.kind ? ib("one", "Ce pas") : ib("held", "Tenu"); q("kind").setAttribute("aria-label", mem.kind ? "Ce pas seulement" : "Tient jusqu'au suivant"); } press(q("gum"), mem.gum);
       const x = d(mem.id), own = dev.base(t, mem.id); bars.forEach((b, k) => { const i = mem.pg * 16 + k, e = M().find((e) => e.s === i && e.id === mem.id), v = e ? e.v : own; b.classList.toggle("on", !!e); b.classList.toggle("hold", !!e && !e.k); b.classList.toggle("no", i >= len()); b.classList.toggle("h", dev.head[t] === i); b.style.setProperty("--v", (v - x.min) / (x.max - x.min)); b.firstChild.textContent = e ? show(x, v).join("") : ""; });
     };
     let f = null; const put = (ev, a) => { const r = box.getBoundingClientRect(), x1 = xAt(box, ev), y = cl(1 - (ev.clientY - r.top) / r.height, 0, 1), x0 = a ? a[0] : x1, y0 = a ? a[1] : y, n = Math.max(1, Math.abs(x1 - x0)), q = d(mem.id);
@@ -166,10 +214,10 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
 
   // --- SONG : six pistes, seize cases. Jouer : toucher une case la lance. Modifier : toucher la choisit
   function song() {
-    head.append(el("span", "hint", "Un motif par case, scènes à droite")); foot.hidden = false; const cells = [], ent = () => dev.lists?.tr[mem.cell[0]].ent[mem.cell[1]], rc = (p) => p.then((r) => { if (r) say(r === 1 && !mem.edit ? "Case vide." : RC[r] || "Le FM-1 a refusé."); dev.readPool().then(soon, () => {}); }, () => {});
+    foot.hidden = false; const cells = [], ent = () => dev.lists?.tr[mem.cell[0]].ent[mem.cell[1]], rc = (p) => p.then((r) => { if (r) say(r === 1 && !mem.edit ? "Case vide." : RC[r] || "Le FM-1 a refusé."); dev.readPool().then(soon, () => {}); }, () => {});
     const at = () => mem.cell, no = (n) => String(n).padStart(2, "0"); let fp = [], g0 = "";
     for (let k = 0; k < 6; k++) for (let e = 0; e < 16; e++) { const c = el("button", "sc" + (e >> 2 & 1 ? " alt" : "")); c.style.setProperty("--c", col[k]); c.onclick = () => { if (mem.edit) { mem.cell = [k, e]; paint(); } else if (dev.lists?.tr[k].ent[e].p) rc(dev.list(3, k, e)); else say("Case vide. Touche « Modifier » pour la remplir."); }; area.append(c); cells.push([c, k, e]); }
-    const m = btn(head, "Modifier", () => { mem.edit = !mem.edit; feet(); paint(); }), s = btn(head, "", () => rc(dev.list(6, (dev.lists.song + 1) % 3)));
+    const m = btn(head, ib("edit", "Modifier"), () => { mem.edit = !mem.edit; feet(); paint(); }), s = btn(head, "", () => rc(dev.list(6, (dev.lists.song + 1) % 3)));
     const feet = () => {
       foot.innerHTML = ""; fp = []; foot.classList.toggle("ed", !!mem.edit);
       if (!mem.edit) {
@@ -188,7 +236,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
       }
     };
     paint = () => {
-      press(m, mem.edit); s.textContent = "Song : " + ["non", "oui", "une fois"][dev.lists?.song || 0]; press(s, dev.lists?.song);
+      press(m, mem.edit); s.innerHTML = ib("loop", "Song : " + ["non", "oui", "1 fois"][dev.lists?.song || 0]); press(s, dev.lists?.song);
       for (const [c, k, e] of cells) { const r = dev.lists?.tr[k], x = r?.ent[e]; if (!x) continue; c.classList.toggle("has", !!x.p); c.classList.toggle("on", r.cur === e); c.classList.toggle("wait", r.next === e); c.classList.toggle("snd", !!x.s0); c.classList.toggle("sel", mem.edit && at()[0] === k && at()[1] === e); const h = (!x.p ? "" : x.p === 65 ? "—" : no(x.p)) + (x.p && x.r ? `<small>${x.r === 16 ? "lié" : "×" + (x.r + 1)}</small>` : ""); if (c.dataset.h !== h) c.innerHTML = c.dataset.h = h; c.setAttribute("aria-label", `Piste ${k + 1}, case ${e + 1}, ${x.p ? "motif " + x.p : "vide"}`); }
       fp.forEach((f) => f());
     };

@@ -2,7 +2,7 @@
 // L'état du FM-1 vu par l'app : lecture au branchement, suivi en direct, navigation, effets tenus.
 import { C, Link, ports, rd, str, u32, v14 } from "./midi.js";
 import { I, desc, get, pack, place, put, unpack } from "./fm6.js";
-import { B, BLACK, E, EN, ENG_ORDER, ESYNC, EUCLID, F, FAM, FM, FX, G, LANE, NPAGES, P, PANEL_BTN, ROUTES, WHITE, detents, engOf, idsOf, kept, pageNo, vis } from "./skiff.js";
+import { B, BLACK, E, EN, ENG_ORDER, ESYNC, EUCLID, F, FAM, FM, FX, G, LANE, NPAGES, P, PANEL_BTN, ROUTES, WHITE, detents, engOf, idsOf, isDrum, kept, laneOf, pageNo, vis } from "./skiff.js";
 import { Hist } from "./hist.js";
 const JOURNAL = "fm1-effets-tenus", SOLO = "fm1-solo";
 const BUF = new Set([0, 2, 4, 6, 11, 12, 14, 16, 21, 23]);      // les effets à mémoire : le dernier appuyé joue
@@ -312,25 +312,64 @@ export class Device extends EventTarget {
   // SAVE tenu : défait le dernier outil
   async undo() { if (!this.panel || this.tooling) return; this.undoT = null; this.busyTool(true); try { while (this.nav || this.mrun) await wait(20); this.nav = true; await this.contacts(1 << B.SAVE, 0); await wait(750); } finally { await this.layerEnd(); } }
   async reread() { const t = this.sel; await this.dumpTrack(t); this.emit("mix"); for (let i = 0; i < this.t[t].p[P.SLEN] && t === this.sel; i++) await this.readStep(t, i); this.emit("mix"); }
-  // Euclide : la couche reste ouverte tant qu'on règle. Tout ramené au plus bas d'abord, l'app sait alors où ils sont
-  eu = null;
+  // Euclide : la couche reste ouverte tant qu'on règle. Tout ramené au plus bas d'abord, l'app sait alors où ils sont.
+  // at : ce que le FM-1 a ; to : ce qu'on veut. Les potards du FM-1 déplacent les deux, et le motif est calculé ici, comme lui, sans attendre
+  // hand : ouvert avec les doigts sur le FM-1 (SEQ tenu), l'app ne fait que montrer
+  eu = null; euLast = [4, 16, 0];
   async euOpen(lane, v) {
-    if (this.tooling) return false; this.eb = [this.sel, await this.before(this.sel)];
+    if (this.tooling || this.eu) return false; const from = this.steps[this.sel].slice(); this.eb = [this.sel, await this.before(this.sel)];
     if (!await this.layer(async (key) => { if (lane !== undefined) await key(BLACK[lane]); await key(WHITE[EUCLID]); await this.enc(EN.K1 + 1, -63); await wait(4); await this.enc(EN.K1, -63); await wait(4); })) return false;
-    this.eu = { at: [0, 1, 0], to: v }; this.busyTool(true); this.euPump(); return true;
+    this.eu = { at: [0, 1, 0], to: v, t: this.sel, lane, from }; if (lane !== undefined) this.glane = lane; this.busyTool(true); this.euShow(); this.euPump(); return true;
   }
-  euSet(v) { if (this.eu) { this.eu.to = v; this.euPump(); } }
+  euSet(v) { if (this.eu) { this.eu.to = v; this.euShow(); this.euPump(); } }
+  // un cran de potard, avec les bornes du FM-1
+  euTurn([h, n, r], k, s) { const L = this.t[this.eu.t].p[P.SLEN]; if (k === 0) h = Math.max(0, Math.min(n, h + s)); if (k === 1) n = Math.max(1, Math.min(L, n + s)); if (k === 2) r = ((r + s) % n + n) % n; return [Math.min(h, n), n, r % n]; }
+  euKnob(k, s) { const e = this.eu; if (k > 2) return; if (!e.at) return this.euRead(); e.at = this.euTurn(e.at, k, s); e.to = this.euTurn(e.to, k, s); e.can = e.can?.map((v) => this.euTurn(v, k, s)); this.euShow(); this.euRead(); }
+  euHit([h, n, r], i) { const p = ((i - r) % n + n) % n; return p * h % n < h; }
+  // le motif tel que le FM-1 vient de le faire ; la lecture qui suit confirme
+  euShow() {
+    const e = this.eu, t = e.t, L = this.t[t].p[P.SLEN], root = 60 + this.t[t].p[P.ROOT] % 12, own = root > 66 ? root - 12 : root, F = e.from;
+    if (e.to) this.euLast = [...e.to];
+    for (let i = 0; e.to && i < L; i++) {
+      const s = F[i]; if (!s) continue; const hit = this.euHit(e.to, i); let n = s;
+      if (e.lane !== undefined) { const b = 1 << e.lane, base = s.time ? { ...s, time: 0, notes: [], hit: 0, acc: 0 } : s, notes = base.notes.filter((x) => laneOf(x) !== e.lane), h = hit ? base.hit | b : base.hit & ~b; n = { ...base, notes, hit: h, acc: base.acc & h, time: h || notes.length ? 0 : 2 }; }
+      else if (hit) { let j = i; while (j && F[j]?.time === 1) j--; const o = F[j]?.time === 0 && F[j].notes.length ? F[j] : null; n = s.time === 0 && s.notes.length ? s : { ...s, time: 0, notes: o ? [...o.notes] : [own] }; }
+      else n = { ...s, time: 2, notes: [], hit: 0, acc: 0 };
+      const id = t * 64 + i; this.ver.set(id, (this.ver.get(id) || 0) + 1); this.steps[t][i] = { ...n, k: "" };
+    }
+    this.emit("step", { t }); this.emit("eu");
+  }
+  // relit les pas une fois les potards posés ; un nouveau geste repousse la lecture
+  euRead(d = 140) {
+    const e = this.eu; clearTimeout(this.et); this.et = setTimeout(async () => {
+      if (e.run) return this.euRead(60); const g = e.g = {}; try { for (let k = 0; k < this.t[e.t].p[P.SLEN]; k++) { if (this.eu !== e || e.g !== g || this.gone) return; await this.readStep(e.t, k); } } catch { return; }
+      if (e.hand && this.eu === e) this.euGuess(); this.emit("mix");
+    }, d);
+  }
+  // ouvert sur le FM-1 sans que l'app sache où en étaient ses trois valeurs : les retrouver dans le motif
+  euGuess() {
+    const e = this.eu, L = this.t[e.t].p[P.SLEN], on = (i) => { const s = this.steps[e.t][i]; return !!s && s.time === 0 && (e.lane !== undefined ? !!(s.hit >> e.lane & 1) || s.notes.some((x) => laneOf(x) === e.lane) : s.notes.length > 0); };
+    const m = Array.from({ length: L }, (_, i) => on(i)), fits = (v) => m.every((x, i) => x === this.euHit(v, i)); const all = () => { const o = []; for (const n of [Math.min(16, L), ...Array.from({ length: L }, (_, i) => i + 1)]) { const h = m.slice(0, n).filter(Boolean).length; for (let r = 0; r < n; r++) if (fits([h, n, r])) o.push([h, n, r]); } return o; };
+    // plusieurs réponses donnent parfois le même motif : chaque cran de potard en élimine
+    if (!e.can && e.at && fits(e.at)) return; e.can = e.can?.filter(fits); if (!e.can?.length) e.can = all(); const v = e.can[0]; if (v && (!e.at || e.at.join() !== v.join())) { e.at = [...v]; e.to = [...v]; this.euLast = [...v]; this.emit("eu"); }
+  }
+  euHand() {
+    const t = this.sel, k = isDrum(this.t[t].eng); this.eu = { hand: true, t, lane: k ? this.glane : undefined, at: null, to: null, from: this.steps[t].slice() };
+    if (this.euLast) { const L = this.t[t].p[P.SLEN], [h, n0, r] = this.euLast, n = n0 > L ? Math.min(16, L) : n0; this.eu.at = [Math.min(h, n), n, r % n]; this.eu.to = [...this.eu.at]; }
+    if (this.eu.at) this.euShow(); else this.emit("eu"); this.euRead(60);
+  }
+  // refermé sur le FM-1 : OCT+ garde, OCT- abandonne, SEQ relâché garde
+  euEnd() { const e = this.eu; this.eu = null; clearTimeout(this.et); this.emit("eu"); if (!e.hand) this.layerEnd().then(() => this.hist.commit("Euclide", ...this.eb, true), () => {}); else { this.reread().catch(() => {}); if (this.loc) this.emit("goto", this.loc); } }
   euPump() {
     const e = this.eu; if (e.run) return; e.run = (async () => {
       for (;;) {
         const i = [1, 0, 2].find((i) => e.at[i] !== e.to[i]); if (i === undefined) break;
-        const d = Math.max(-60, Math.min(60, e.to[i] - e.at[i])); await this.enc(EN.K1 + i, d); await wait(4); e.at[i] += d; if (i === 1) { e.at[0] = Math.min(e.at[0], e.at[1]); e.at[2] %= e.at[1]; }
+        const d = Math.max(-60, Math.min(60, e.to[i] - e.at[i])); e.at[i] += d; if (i === 1) { e.at[0] = Math.min(e.at[0], e.at[1]); e.at[2] %= e.at[1]; } await this.enc(EN.K1 + i, d); await wait(4);
       }
-      const t = this.sel; for (let k = 0; k < this.t[t].p[P.SLEN] && this.eu === e; k++) await this.readStep(t, k); this.emit("mix");
-    })().catch(() => {}).finally(() => { e.run = null; if (this.eu === e && e.at.some((x, i) => x !== e.to[i]) && !this.gone) this.euPump(); });
+    })().catch(() => {}).finally(() => { e.run = null; if (this.eu !== e || this.gone) return; if (e.at.some((x, i) => x !== e.to[i])) this.euPump(); else this.euRead(80); });
   }
   async euClose(apply) {
-    const e = this.eu; if (!e) return; if (apply) while (e.run && !this.gone) await wait(10); this.eu = null; if (apply) this.undoT = this.sel; await e.run;
+    const e = this.eu; if (!e || e.hand) return; if (apply) while (e.run && !this.gone) await wait(10); this.eu = null; clearTimeout(this.et); if (apply) this.undoT = this.sel; await e.run;
     if (!this.gone) { await this.contacts(1 << B.SEQ | 1 << (apply ? B.OCTUP : B.OCTDN), 0); await wait(40); await this.contacts(1 << B.SEQ, 0); await wait(40); await this.layerEnd(); if (apply) this.hist.commit("Euclide", ...this.eb, true); }
   }
   // --- automation d'une piste. k : 1 verrou (ce pas seulement), 0 automation (tient jusqu'à la suivante)
@@ -455,11 +494,20 @@ export class Device extends EventTarget {
     if (a.length === 1) { this.castFails++; this.sure = false; this.follow = false; if (this.castFails <= 3) setTimeout(() => this.wantFollow && this.setFollow(true), 500); return; }
     const ty = u32(a, 6) >>> 24, w = u32(a, 11), s = u32(a, 16) | 0;
     const fx = this.mrun || this.ms?.down || performance.now() - (this.me || -1e4) < 150;      // les effets de Punch FX passent par le bouton FX : ni page, ni réglage
-    if (ty === 75) { if (fx) return; const r = w & 255; if (r === EN.PRESETS && this.onStep() && !this.nav) this.stepMoved(s); if (this.loc?.page?.fm && !this.nav) { if (r === EN.PRESETS && performance.now() > (this.ours || 0)) this.opSet(this.fop + s); else if (r >= EN.K1) { this.fkt = performance.now(); this.fmLater(); } } if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
+    if (ty === 75) { if (fx) return; const r = w & 255; if (this.eu) { const k = r - EN.K1; if (k >= 0 && k < 4) { this.euKnob(k, s); this.emit("knob", { k }); } return; } if (r === EN.PRESETS && this.onStep() && !this.nav) this.stepMoved(s); if (this.loc?.page?.fm && !this.nav) { if (r === EN.PRESETS && performance.now() > (this.ours || 0)) this.opSet(this.fop + s); else if (r >= EN.K1) { this.fkt = performance.now(); this.fmLater(); } } if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
     if (ty === 67) return this.check(u32(a, 11));
     if (ty !== 84) return;
     const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
     const k = s & 0x7FFFFFF, kn = k & ~(this.lk || 0); this.lk = k; if (kn && !b && !fx && !this.nav && this.kind() === "glane") this.gridKeys(kn);
+    // les outils de SEQ tenu, joués sur le FM-1 : l'écran les suit aussi
+    const eu = this.eu, seq = b >> PANEL_BTN[B.SEQ] & 1, wk = WHITE.findIndex((n) => kn >> n & 1), bk = BLACK.findIndex((n) => kn >> n & 1);
+    if (eu && dn & (1 << PANEL_BTN[B.OCTUP] | 1 << PANEL_BTN[B.OCTDN])) { this.dt = now; return this.euEnd(); }
+    if (eu?.hand && !seq) { this.dt = 0; return this.euEnd(); }
+    if (seq && !fx && kn && (!this.nav || eu)) {
+      if (eu && bk >= 0 && eu.lane !== undefined) { eu.lane = this.glane = bk; this.euShow(); this.euRead(); }
+      else if (eu && wk === EUCLID) return this.euEnd();
+      else if (!eu) { if (bk >= 0 && isDrum(this.t[this.sel].eng)) this.glane = bk; if (wk === EUCLID) this.euHand(); else if (wk >= 0) { clearTimeout(this.tt); this.tt = setTimeout(() => this.reread().catch(() => {}), 120); } }
+    }
     if (dn) this.dt = now;
     if (!up || this.nav || fx || now - this.dt > 280 || b) return;      // tenu : une couche, pas une page
     const lab = PANEL_BTN.findIndex((m) => up >> m & 1);

@@ -115,3 +115,7 @@ export function show(d, v) {
     default: return [String(v), d.unit || ""];
   }
 }
+// la voie de batterie d'une note, comme le firmware
+export const LNOTE = [36, 38, 39, 42, 46, 45, 37, 56];
+export const laneOf = (n) => { const i = LNOTE.indexOf(n); return i >= 0 ? i : n === 35 ? 0 : n === 40 ? 1 : n === 44 ? 3 : [41, 43, 47, 48, 50].includes(n) ? 5 : 7; };
+export const isDrum = (eng) => eng === 10 || eng === 14;
