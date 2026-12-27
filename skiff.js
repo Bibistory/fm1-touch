@@ -119,3 +119,8 @@ export function show(d, v) {
 export const LNOTE = [36, 38, 39, 42, 46, 45, 37, 56];
 export const laneOf = (n) => { const i = LNOTE.indexOf(n); return i >= 0 ? i : n === 35 ? 0 : n === 40 ? 1 : n === 44 ? 3 : [41, 43, 47, 48, 50].includes(n) ? 5 : 7; };
 export const isDrum = (eng) => eng === 10 || eng === 14;
+// les gammes, en demi-tons depuis la tonique ; CHR (0) garde ici les touches blanches, pour teinter le clavier
+export const SCALES = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 9, 10], [0, 2, 4, 5, 7, 9, 10], [0, 2, 4, 7, 9], [0, 3, 5, 7, 10], [0, 2, 3, 5, 7, 8, 11],
+  [0, 1, 3, 5, 7, 8, 10], [0, 2, 4, 6, 7, 9, 11], [0, 1, 3, 5, 6, 8, 10], [0, 2, 3, 5, 7, 9, 11], [0, 3, 5, 6, 7, 10], [0, 2, 4, 6, 8, 10], [0, 1, 3, 4, 6, 7, 9, 10], [0, 2, 3, 5, 6, 8, 9, 11]];
+// une note montée de k degrés dans la gamme de la piste (de k demi-tons sans gamme)
+export const degree = (n, k, p) => { const s = p[P.SCALE] && SCALES[p[P.SCALE]], u = Math.sign(k); for (let m = n; k; k -= u) { do m += u; while (s && m > 0 && m < 127 && !s.includes((m - p[P.ROOT] + 144) % 12)); if (m < 12 || m > 120) break; n = m; } return n; };

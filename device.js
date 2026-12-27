@@ -2,7 +2,7 @@
 // L'état du FM-1 vu par l'app : lecture au branchement, suivi en direct, navigation, effets tenus.
 import { C, Link, ports, rd, str, u32, v14 } from "./midi.js";
 import { I, desc, get, pack, place, put, unpack } from "./fm6.js";
-import { B, BLACK, E, EN, ENG_ORDER, ESYNC, EUCLID, F, FAM, FM, FX, G, LANE, NPAGES, P, PANEL_BTN, ROUTES, WHITE, detents, engOf, idsOf, isDrum, kept, laneOf, pageNo, vis } from "./skiff.js";
+import { B, BLACK, degree, E, EN, ENG_ORDER, ESYNC, EUCLID, F, FAM, FM, FX, G, LANE, NPAGES, P, PANEL_BTN, ROUTES, WHITE, detents, engOf, idsOf, isDrum, kept, laneOf, pageNo, vis } from "./skiff.js";
 import { Hist } from "./hist.js";
 const JOURNAL = "fm1-effets-tenus", SOLO = "fm1-solo";
 const BUF = new Set([0, 2, 4, 6, 11, 12, 14, 16, 21, 23]);      // les effets à mémoire : le dernier appuyé joue
@@ -21,7 +21,7 @@ export class Device extends EventTarget {
     for (const [i, o] of ports(access)) {
       seen = true;
       const d = new Device();
-      d.link = new Link(i, o, { push: (c, a) => d.push(c, a), cast: (a) => d.cast(a), clock: (b) => d.clock(b) });
+      d.link = new Link(i, o, { push: (c, a) => d.push(c, a), cast: (a) => d.cast(a), clock: (b) => d.clock(b), note: (n) => { d.note = [n, performance.now()]; d.struck(); } });
       try { await d.link.ask(C.INFO, [], { timeout: 700, retries: 2 }).then((a) => d.info(a)); } catch (e) { d.link.close(); if (e.user) throw e; continue; }
       try { await d.load(progress); } catch (e) { d.close(); throw e; }
       return d;
@@ -259,9 +259,9 @@ export class Device extends EventTarget {
     const o = this.steps[t][i], x = o ? o.hit ^ s.hit || o.acc ^ s.acc : 0; if (x && !(x & x - 1) && t === this.sel && this.kind() === "glane" && performance.now() - (this.hk || -1e4) < 600) { this.pickSet("glane", 31 - Math.clz32(x)); this.gsure = true; }
     s.k = k; this.steps[t][i] = s; this.emit("step", { t, i }); } }
   async readStep(t, i) { const id = t * 64 + i, v = this.ver.get(id) || 0, a = await this.link.ask(C.TSTEP, [t, i], { key: "r" + id }); if ((this.ver.get(id) || 0) === v) this.stepGot(t, i, a); }
-  putStep(t, i, s) {
-    this.undoT = null;                         // défaire un outil effacerait aussi ce geste
-    if (this.steps[t][i]) this.hist.add({ t, s: i, from: this.steps[t][i], to: s });
+  putStep(t, i, s, quiet) {
+    if (!quiet) this.undoT = null;                         // défaire un outil effacerait aussi ce geste
+    if (!quiet && this.steps[t][i]) this.hist.add({ t, s: i, from: this.steps[t][i], to: s });
     const id = t * 64 + i, v = (this.ver.get(id) || 0) + 1, n = s.notes.slice(0, 4); this.ver.set(id, v); s = { ...s, notes: n, k: null }; this.steps[t][i] = s; this.emit("step", { t, i });
     const args = [t, i, n.length, ...[0, 1, 2, 3].map((k) => n[k] || 0), s.time, s.flags, s.vel || 100, s.hit & 127, s.acc & 127, s.hit >> 7 | s.acc >> 7 << 1, ...s.more];
     // (la réponse est l'état réel : une lecture de morceau enchaîné refuse les écritures)
@@ -319,12 +319,12 @@ export class Device extends EventTarget {
   async euOpen(lane, v) {
     if (this.tooling || this.eu) return false; const from = this.steps[this.sel].slice(); this.eb = [this.sel, await this.before(this.sel)];
     if (!await this.layer(async (key) => { if (lane !== undefined) await key(BLACK[lane]); await key(WHITE[EUCLID]); await this.enc(EN.K1 + 1, -63); await wait(4); await this.enc(EN.K1, -63); await wait(4); })) return false;
-    this.eu = { at: [0, 1, 0], to: v, t: this.sel, lane, from }; if (lane !== undefined) this.glane = lane; this.busyTool(true); this.euShow(); this.euPump(); return true;
+    this.eu = { at: [0, 1, 0], to: v, t: this.sel, lane, from, sh: 0 }; if (lane !== undefined) this.glane = lane; this.busyTool(true); this.euShow(); this.euPump(); return true;
   }
   euSet(v) { if (this.eu) { this.eu.to = v; this.euShow(); this.euPump(); } }
   // un cran de potard, avec les bornes du FM-1
   euTurn([h, n, r], k, s) { const L = this.t[this.eu.t].p[P.SLEN]; if (k === 0) h = Math.max(0, Math.min(n, h + s)); if (k === 1) n = Math.max(1, Math.min(L, n + s)); if (k === 2) r = ((r + s) % n + n) % n; return [Math.min(h, n), n, r % n]; }
-  euKnob(k, s) { const e = this.eu; if (k > 2) return; if (!e.at) return this.euRead(); e.at = this.euTurn(e.at, k, s); e.to = this.euTurn(e.to, k, s); e.can = e.can?.map((v) => this.euTurn(v, k, s)); this.euShow(); this.euRead(); }
+  euKnob(k, s) { const e = this.eu; if (k === 3) return this.euPitch(e.sh + s); if (k > 2) return; if (!e.at) return this.euRead(); e.at = this.euTurn(e.at, k, s); e.to = this.euTurn(e.to, k, s); e.can = e.can?.map((v) => this.euTurn(v, k, s)); this.euShow(); this.euTune(); this.euRead(); }
   euHit([h, n, r], i) { const p = ((i - r) % n + n) % n; return p * h % n < h; }
   // le motif tel que le FM-1 vient de le faire ; la lecture qui suit confirme
   euShow() {
@@ -333,19 +333,28 @@ export class Device extends EventTarget {
     for (let i = 0; e.to && i < L; i++) {
       const s = F[i]; if (!s) continue; const hit = this.euHit(e.to, i); let n = s;
       if (e.lane !== undefined) { const b = 1 << e.lane, base = s.time ? { ...s, time: 0, notes: [], hit: 0, acc: 0 } : s, notes = base.notes.filter((x) => laneOf(x) !== e.lane), h = hit ? base.hit | b : base.hit & ~b; n = { ...base, notes, hit: h, acc: base.acc & h, time: h || notes.length ? 0 : 2 }; }
-      else if (hit) { let j = i; while (j && F[j]?.time === 1) j--; const o = F[j]?.time === 0 && F[j].notes.length ? F[j] : null; n = s.time === 0 && s.notes.length ? s : { ...s, time: 0, notes: o ? [...o.notes] : [own] }; }
+      else if (hit) { let j = i; while (j && F[j]?.time === 1) j--; const o = F[j]?.time === 0 && F[j].notes.length ? F[j] : null; n = s.time === 0 && s.notes.length ? s : { ...s, time: 0, notes: o ? [...o.notes] : [own] }; if (e.sh) n = { ...n, notes: n.notes.map((x) => degree(x, e.sh, this.t[t].p)) }; }
       else n = { ...s, time: 2, notes: [], hit: 0, acc: 0 };
       const id = t * 64 + i; this.ver.set(id, (this.ver.get(id) || 0) + 1); this.steps[t][i] = { ...n, k: "" };
     }
     this.emit("step", { t }); this.emit("eu");
   }
+  // la hauteur des coups, en degrés de la gamme. Le FM-1 n'a pas ce réglage et son potard 4 ne fait rien ici : l'app réécrit
+  // les notes par-dessus ce qu'il vient de faire, et recommence s'il a refait le motif entre-temps
+  euPitch(k) { const e = this.eu; if (!e || e.lane !== undefined || !e.to) return; e.sh = Math.max(-24, Math.min(24, k)); this.euShow(); this.euTune(); }
+  euTune() {
+    const e = this.eu; if (!e || e.lane !== undefined || !e.sh && !e.had) return; if (e.tu) { e.td = true; return; }
+    e.tu = (async () => { do { e.td = false; if (e.run) await e.run; e.had = !!e.sh; const L = this.t[e.t].p[P.SLEN]; if (this.eu === e) this.euShow(); await Promise.all(Array.from({ length: L }, (_, i) => { const s = this.steps[e.t][i]; return s && this.euHit(e.to, i) && s.notes.length ? this.putStep(e.t, i, { ...s, notes: [...s.notes], more: [...s.more] }, true) : null; })); } while (e.td && !this.gone); })().catch(() => {}).finally(() => { e.tu = null; if (this.eu === e) this.euRead(); });
+  }
   // relit les pas une fois les potards posés ; un nouveau geste repousse la lecture
   euRead(d = 140) {
     const e = this.eu; clearTimeout(this.et); this.et = setTimeout(async () => {
-      if (e.run) return this.euRead(60); const g = e.g = {}; try { for (let k = 0; k < this.t[e.t].p[P.SLEN]; k++) { if (this.eu !== e || e.g !== g || this.gone) return; await this.readStep(e.t, k); } } catch { return; }
-      if (e.hand && this.eu === e) this.euGuess(); this.emit("mix");
+      if (e.run || e.tu) return this.euRead(60); const g = e.g = {}; try { for (let k = 0; k < this.t[e.t].p[P.SLEN]; k++) { if (this.eu !== e || e.g !== g || this.gone) return; await this.readStep(e.t, k); } } catch { return; }
+      if (this.eu !== e) return; if (e.hand) this.euGuess(); this.emit("mix");
+      if (e.sh && (e.fix = (e.fix || 0) + 1) < 4 && this.euOff()) this.euTune(); else e.fix = 0;
     }, d);
   }
+  euOff() { const e = this.eu, was = this.steps[e.t].slice(); this.euShow(); return was.some((s, i) => s && this.euHit(e.to, i) && s.notes.join() !== this.steps[e.t][i].notes.join()); }
   // ouvert sur le FM-1 sans que l'app sache où en étaient ses trois valeurs : les retrouver dans le motif
   euGuess() {
     const e = this.eu, L = this.t[e.t].p[P.SLEN], on = (i) => { const s = this.steps[e.t][i]; return !!s && s.time === 0 && (e.lane !== undefined ? !!(s.hit >> e.lane & 1) || s.notes.some((x) => laneOf(x) === e.lane) : s.notes.length > 0); };
@@ -354,7 +363,7 @@ export class Device extends EventTarget {
     if (!e.can && e.at && fits(e.at)) return; e.can = e.can?.filter(fits); if (!e.can?.length) e.can = all(); const v = e.can[0]; if (v && (!e.at || e.at.join() !== v.join())) { e.at = [...v]; e.to = [...v]; this.euLast = [...v]; this.emit("eu"); }
   }
   euHand() {
-    const t = this.sel, k = isDrum(this.t[t].eng); this.eu = { hand: true, t, lane: k ? this.glane : undefined, at: null, to: null, from: this.steps[t].slice() };
+    const t = this.sel, k = isDrum(this.t[t].eng); this.eu = { hand: true, sh: 0, t, lane: k ? this.glane : undefined, at: null, to: null, from: this.steps[t].slice() };
     if (this.euLast) { const L = this.t[t].p[P.SLEN], [h, n0, r] = this.euLast, n = n0 > L ? Math.min(16, L) : n0; this.eu.at = [Math.min(h, n), n, r % n]; this.eu.to = [...this.eu.at]; }
     if (this.eu.at) this.euShow(); else this.emit("eu"); this.euRead(60);
   }
@@ -366,10 +375,10 @@ export class Device extends EventTarget {
         const i = [1, 0, 2].find((i) => e.at[i] !== e.to[i]); if (i === undefined) break;
         const d = Math.max(-60, Math.min(60, e.to[i] - e.at[i])); e.at[i] += d; if (i === 1) { e.at[0] = Math.min(e.at[0], e.at[1]); e.at[2] %= e.at[1]; } await this.enc(EN.K1 + i, d); await wait(4);
       }
-    })().catch(() => {}).finally(() => { e.run = null; if (this.eu !== e || this.gone) return; if (e.at.some((x, i) => x !== e.to[i])) this.euPump(); else this.euRead(80); });
+    })().catch(() => {}).finally(() => { e.run = null; if (this.eu !== e || this.gone) return; if (e.at.some((x, i) => x !== e.to[i])) this.euPump(); else { this.euTune(); this.euRead(80); } });
   }
   async euClose(apply) {
-    const e = this.eu; if (!e || e.hand) return; if (apply) while (e.run && !this.gone) await wait(10); this.eu = null; clearTimeout(this.et); if (apply) this.undoT = this.sel; await e.run;
+    const e = this.eu; if (!e || e.hand) return; if (apply) while ((e.run || e.tu) && !this.gone) await wait(10); this.eu = null; clearTimeout(this.et); if (apply) this.undoT = this.sel; await e.run; await e.tu;
     if (!this.gone) { await this.contacts(1 << B.SEQ | 1 << (apply ? B.OCTUP : B.OCTDN), 0); await wait(40); await this.contacts(1 << B.SEQ, 0); await wait(40); await this.layerEnd(); if (apply) this.hist.commit("Euclide", ...this.eb, true); }
   }
   // --- automation d'une piste. k : 1 verrou (ce pas seulement), 0 automation (tient jusqu'à la suivante)
@@ -494,11 +503,11 @@ export class Device extends EventTarget {
     if (a.length === 1) { this.castFails++; this.sure = false; this.follow = false; if (this.castFails <= 3) setTimeout(() => this.wantFollow && this.setFollow(true), 500); return; }
     const ty = u32(a, 6) >>> 24, w = u32(a, 11), s = u32(a, 16) | 0;
     const fx = this.mrun || this.ms?.down || performance.now() - (this.me || -1e4) < 150;      // les effets de Punch FX passent par le bouton FX : ni page, ni réglage
-    if (ty === 75) { if (fx) return; const r = w & 255; if (this.eu) { const k = r - EN.K1; if (k >= 0 && k < 4) { this.euKnob(k, s); this.emit("knob", { k }); } return; } if (r === EN.PRESETS && this.onStep() && !this.nav) this.stepMoved(s); if (this.loc?.page?.fm && !this.nav) { if (r === EN.PRESETS && performance.now() > (this.ours || 0)) this.opSet(this.fop + s); else if (r >= EN.K1) { this.fkt = performance.now(); this.fmLater(); } } if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
+    if (ty === 75) { if (fx) return; const r = w & 255; if (this.eu) { const k = r - EN.K1; if (k >= 0 && k < 4) { this.euKnob(k, s); this.emit("knob", { k }); } return; } if (r === EN.PRESETS && this.onStep() && !this.nav) this.hop ? this.hopMoved(s) : this.stepMoved(s); if (this.loc?.page?.fm && !this.nav) { if (r === EN.PRESETS && performance.now() > (this.ours || 0)) this.opSet(this.fop + s); else if (r >= EN.K1) { this.fkt = performance.now(); this.fmLater(); } } if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
     if (ty === 67) return this.check(u32(a, 11));
     if (ty !== 84) return;
     const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
-    const k = s & 0x7FFFFFF, kn = k & ~(this.lk || 0); this.lk = k; if (kn && !b && !fx && !this.nav && this.kind() === "glane") this.gridKeys(kn);
+    const k = s & 0x7FFFFFF, kn = k & ~(this.lk || 0); this.lk = k; if (kn && !b && !fx && !this.nav && this.kind() === "glane") this.gridKeys(kn); if (kn && !b && !fx) { this.ktime = performance.now(); this.struck(); clearTimeout(this.kl); this.kl = setTimeout(() => { if (this.kind() === "lane" && this.loc.page.n === 21 && this.ktime > 0 && !this.nav) this.laneAbs(); }, 150); }
     // les outils de SEQ tenu, joués sur le FM-1 : l'écran les suit aussi
     const eu = this.eu, seq = b >> PANEL_BTN[B.SEQ] & 1, wk = WHITE.findIndex((n) => kn >> n & 1), bk = BLACK.findIndex((n) => kn >> n & 1);
     if (eu && dn & (1 << PANEL_BTN[B.OCTUP] | 1 << PANEL_BTN[B.OCTDN])) { this.dt = now; return this.euEnd(); }
@@ -580,6 +589,15 @@ export class Device extends EventTarget {
     if (this.goesOn(c)) { if (s < 0) c = this.first(c); else { while (c < n && this.goesOn(c)) c++; c %= n; } }
     if (c !== this.cur) { this.cur = c; this.emit("cursor", c); }
   }
+  // de note en note : le FM-1 a déjà avancé d'un pas, l'app l'emmène jusqu'à la note suivante. Sur une batterie, les coups de la voie choisie
+  hop = false; ht = [0, -1e4];
+  hopMoved(s) {
+    const S = this.steps[this.sel], L = Math.max(1, this.t[this.sel].p[P.SLEN]), kit = isDrum(this.t[this.sel].eng), now = performance.now(), all = [], own = [];
+    for (let i = 0; i < L; i++) { const x = S[i]; if (!x || x.time || !(x.notes.length || x.hit)) continue; all.push(i); if (x.hit >> this.glane & 1 || x.notes.some((n) => laneOf(n) === this.glane)) own.push(i); }
+    const l = kit && own.length ? own : all; if (!l.length) return this.stepMoved(s);
+    let c = now - this.ht[1] < 500 ? this.ht[0] : this.cur; for (let k = Math.abs(s); k; k--) c = s > 0 ? l.find((i) => i > c) ?? l[0] : l.findLast((i) => i < c) ?? l.at(-1);
+    const e = this.emit; this.emit = () => {}; try { this.stepMoved(s); } finally { this.emit = e; } this.ht = [c, now]; this.cursorTo(c); this.emit("cursor", c);
+  }
   stepSeen(i) { this.seen ??= new Set(); this.seen.add(i); clearTimeout(this.seenT); this.seenT = setTimeout(() => { const l = this.seen; this.seen = null; if (this.onStep() && performance.now() - (this.kt || -1e4) < 400 && !l.has(this.cur)) { this.cur = Math.min(...l); this.hr = null; this.emit("cursor", this.cur); } }, 60); }
   // met le FM-1 sur le pas i. Il ne renvoie rien pour un tour demandé d'ici : cur suit tout de suite. Rend le pas choisi
   cursorTo(i) { i = this.first(i); this.cw = { i, t: this.sel }; if (!this.crun) this.crun = this.cursorRun().catch(() => {}).finally(() => { this.crun = null; }); return i; }
@@ -613,10 +631,20 @@ export class Device extends EventTarget {
   }
   // la voie du FM-1 est inconnue en arrivant : la mettre une fois sur celle du téléphone
   laneSync() { if (!this.gsure && this.sure && !this.nav && this.kind() === "glane") this.pickTo("glane", this.glane).catch(() => {}); }
+  // la voie de Voies et Mix voies : toujours repartir de la première, le FM-1 a pu en changer sans le dire (touche jouée, grille)
+  lsure = {}; lwant = false; note = [-1, -1e4]; ktime = -1e4;
+  async laneAbs() {
+    this.lwant = true; if (this.lrunning) return; this.lrunning = true;
+    try { while (this.lwant && !this.gone) { this.lwant = false; for (let i = 0; i < 40 && (this.nav || !this.sure); i++) await wait(30); if (this.nav || !this.sure || this.kind() !== "lane" || !this.panel) break; const v = this.lane; this.ours = performance.now() + 400; await this.enc(EN.K1, -8); await wait(6); if (v) await this.enc(EN.K1, v); this.lsure[this.t[this.sel].eng] = true; await wait(30); } } catch { /* câble */ } finally { this.lrunning = false; }
+  }
+  laneOnce() { if (this.kind() === "lane" && !this.lsure[this.t[this.sel].eng]) this.laneAbs(); }
+  // une touche du clavier choisit la voie qu'elle joue, si le FM-1 envoie ses notes en MIDI. Mix voies le fait seul, Voies non.
+  // Sans ces notes, l'app ne sait pas laquelle : elle remet alors le FM-1 sur la voie affichée, pour que les potards ne la quittent pas
+  struck() { const now = performance.now(); if (this.nav || this.kind() !== "lane" || now - this.note[1] > 120 || now - this.ktime > 120) return; const l = laneOf(this.note[0]); this.ktime = -1e4; if (l === this.lane) return; this.pickSet("lane", l); if (this.loc.page.n === 19) this.laneAbs(); }
   async pickTo(k, v) {
-    let d = v - this[k]; const on = this.panel && this.sure && this.kind() === k && !this.nav; this.pickSet(k, v); if (k === "glane" && !on) this.gsure = false; if (!on || !d && (k !== "glane" || this.gsure)) return;
+    let d = v - this[k]; const on = this.panel && this.sure && this.kind() === k && !this.nav; this.pickSet(k, v); if (k === "lane") return on ? this.laneAbs() : void (this.lsure[this.t[this.sel].eng] = false); if (k === "glane" && !on) this.gsure = false; if (!on || !d && (k !== "glane" || this.gsure)) return;
     const one = async (n) => { this.ours = performance.now() + 250; await this.enc(EN.K1, n).catch(() => {}); };
     if (k === "glane" && !this.gsure) { this.gsure = true; for (let i = 0; i < 7; i++) { await one(-1); await wait(20); } d = v; }      // sa voie de départ est inconnue : repartir de la première
-    if (k === "lane") return one(d); for (; d; d -= Math.sign(d)) { await one(Math.sign(d)); await wait(30); }
+    for (; d; d -= Math.sign(d)) { await one(Math.sign(d)); await wait(30); }
   }
 }

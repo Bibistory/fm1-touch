@@ -63,6 +63,6 @@ export function buildFm(R, { dev, el, drag, paint, g, active, open }) {
   const f = () => { raf ||= requestAnimationFrame(show); };
   // tirer une poignée : à gauche plus vite, à droite plus lent ; en haut, en bas le niveau
   if (g === "en" || g === "pi") { let s = null, b = 0; V.classList.add("grab");
-    drag(V, () => s === null ? [0, 0] : [dev.val(FM + b + s), dev.val(FM + b + 4 + s)], (v, dx, dy) => { if (s === null) return; set(b + s, v[0] - dx * 110); set(b + 4 + s, v[1] + dy * 99); }, { down: (ev, r) => { const X = ev.clientX - r.left, yy = ev.clientY - r.top, n = [...hd].sort((i, j) => Math.hypot(i[0] - X, i[1] - yy) - Math.hypot(j[0] - X, j[1] - yy))[0]; s = n ? n[2] : null; b = g === "pi" ? 126 : at(dev.fop); if (s !== null) open((g === "pi" ? "Pitch " : "Env ") + ((s >> 1) + 1), 1); } }); }
+    drag(V, () => s === null ? [0, 0] : [dev.val(FM + b + s), dev.val(FM + b + 4 + s)], (v, dx, dy) => { if (s === null) return; set(b + s, v[0] - dx * 110); set(b + 4 + s, v[1] + dy * 99); }, { down: (ev, r) => { const X = ev.clientX - r.left, yy = ev.clientY - r.top, n = [...hd].sort((i, j) => Math.hypot(i[0] - X, i[1] - yy) - Math.hypot(j[0] - X, j[1] - yy))[0]; s = n ? n[2] : null; b = g === "pi" ? 126 : at(dev.fop); } }); }
   paint.set("fm", f); f(); return f;
 }

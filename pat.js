@@ -41,7 +41,7 @@ export function moveNotes(steps, len, from, f, vals, plus) {
 }
 const same = (a, b) => a === b || (a.time === b.time && a.vel === b.vel && a.flags === b.flags && a.hit === b.hit && a.acc === b.acc && (a.time === 1 || a.notes.join() === b.notes.join()) && a.more.join() === b.more.join());
 
-export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pick, times, level, col, scales, lanes, name, hits, drum, grid }) {
+export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pick, times, level, col, scales, lanes, name, hits, drum, grid, pause, pagesMap, sync }) {
   const t = dev.sel, len = () => dev.t[t].p[P.SLEN], S = () => dev.steps[t], offs = [], all = () => { for (let i = 0; i < len(); i++) if (!S()[i]) return false; return true; };
   area.innerHTML = foot.innerHTML = head.innerHTML = ""; foot.hidden = true; area.className = "pat p" + tab; area.style.cssText = `--c:${col[t]}`;
   const btn = (to, h, f, cls = "") => { const b = el("button", cls, h); b.onclick = f; to.append(b); return b; };
@@ -69,7 +69,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
 
   // --- NOTES et FEEL, une ligne chacune sous les mêmes quatre colonnes ; le cadre suit SELECT. La grille est dessous (seq.js)
   function notes() {
-    const D = drum(t), secs = ["NOTES", "FEEL"].map((n, k) => { const s = el("section", "apg", `<span class="pn">${n}</span>`); s.setAttribute("aria-label", `Page ${n} du FM-1`); s.addEventListener("pointerdown", () => { if (F !== k) grid.front(k); }, true); return s; }), [box, fbox] = secs; area.className = "pat nk"; area.append(...secs);
+    const D = drum(t), secs = ["NOTES", "FEEL"].map((n, k) => { const s = el("section", "apg", `<span class="pn">${n}</span>`); s.setAttribute("aria-label", `Page ${n} du FM-1`); s.firstChild.onclick = () => { if (F !== k) grid.front(k); }; return s; }), [box, fbox] = secs; area.className = "pat nk"; area.append(...secs);
     let F = tab, ps = [], shot = null; front = (i) => { F = i; secs.forEach((s, k) => s.classList.toggle("act", k === i)); paint(); };
     const range = () => { const r = []; for (let i = Math.min(...mem.sel); i <= Math.max(...mem.sel) && i < len(); i++) r.push(i); return r; }, lit = () => range().filter((i) => S()[i] && S()[i].time === 0 && (S()[i].notes.length || S()[i].hit)), one = () => S()[lit()[0]];
     const snap = () => { if (!all()) { shot = null; say("Lecture du motif en cours…"); return 0; } shot = { s: S().slice(0, len()), on: lit(), gate: dev.motion[t]?.ev.filter((e) => e.id === P.SGATE) || [] }; return 0; };
@@ -149,7 +149,11 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
         open = true; area.classList.add("eut"); box.innerHTML = ""; q = []; T.innerHTML = ""; T.className = "tools eu"; T.append(el("div", "circ"));
         const row = (label, get, set, max) => { q.push(tile(box, label, get, (s, d) => { if (dev.eu?.hand) return; set(cl(Math.round(s + d * Math.max(8, max())), 0, max())); e.h = Math.min(e.h, e.n); e.r %= e.n; dev.euSet([e.h, e.n, e.r]); }, () => [get() / Math.max(1, max()), get()], true)); };
         row("COUPS", () => e.h, (v) => { e.h = v; }, () => e.n); row("SUR", () => e.n, (v) => { e.n = Math.max(1, v); }, len); row("ROTATION", () => e.r, (v) => { e.r = v; }, () => e.n - 1);
-        const end = (ok) => () => run(() => dev.euClose(ok).then(euOn)), A = el("div", "ends"); if (E.hand) A.innerHTML = "<p>Relâche SEQ : gardé<br>OCT− : abandonné</p>"; else { btn(A, ib("ok", "Valider"), end(true), "ok"); btn(A, "Abandonner", end(false)); } box.append(A); [...box.children].forEach((x, k) => { if (k < 3) x.dataset.k = k; });
+        const end = (ok) => () => run(() => dev.euClose(ok).then(euOn)), A = el("div", "ends"); if (E.hand) A.innerHTML = "<p>Relâche SEQ : gardé<br>OCT− : abandonné</p>"; else { btn(A, ib("ok", "Valider"), end(true), "ok"); btn(A, "Abandonner", end(false)); } if (!D) {                    // un synthé : le potard 4 monte ou descend les notes, dans la gamme
+          const first = () => { for (let i = 0; i < len(); i++) { const s = S()[i]; if (s && s.time === 0 && s.notes.length) return s.notes; } return null; };
+          q.push(tile(box, "NOTE", () => dev.eu?.sh || 0, (s, d) => dev.euPitch(Math.round(s + d * 24)), () => { const n = first(); return n ? [cl((n[0] - 24) / 84, 0, 1), name(n[0]) + (n.length > 1 ? "+" : "")] : [null]; }, true)); T.append(A); T.classList.add("ed");
+        } else box.append(A);
+        [...box.children].forEach((x, k) => { if (k < 3 || !D) x.dataset.k = k; });
       }
       q.forEach((f) => f()); T.firstChild.innerHTML = circle(e) + `<b>${e.h}<i>/${e.n}</i></b>`; soon();
     }; on("eu", euOn);
@@ -171,14 +175,15 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
 
   // --- Auto : tous les réglages rangés par famille en haut, le dessin pas par pas dessous
   function auto() {
-    const chips = el("div", "prm"), box = el("div", "draw"); area.append(chips, box); let bars = [];
+    const fams = el("div", "fams"), chips = el("div", "prm"), box = el("div", "draw"); area.append(fams, chips, box); let bars = [];
     const pe = dev.pe, fam = (id) => id >= pe && id < pe + 8 ? "SON" : id >= 1 && id <= 8 ? "ENV" : id >= 9 && id <= 16 ? "LFO" : id >= 97 && id <= 100 ? "ENV 2" : id >= 121 && id <= 125 ? "INSERT" : id >= 33 && id <= 36 ? "FX" : "PISTE";
     const d = (id) => id >= pe && id < pe + 8 ? dev.edesc.get(id - pe) : dev.desc.get(id), ok = (id) => { const x = d(id); return !!x && x.max > x.min && x.label && x.label[0] !== "-"; };
     const label = (id) => id === P.SGATE ? "GATE" : d(id).label, val = (id, v) => show(d(id), v).join(" ").trim();
-    // trois lignes de dix, chacun toujours à la même place ; ce qui a de l'automation sans être dans la liste va au bout
-    const rows3 = [[...Array.from({ length: 8 }, (_, k) => pe + k), 0, 39], [1, 2, 3, 4, 9, 10, 11, 12, P.GLIDE, P.SGATE], [33, 34, 35, 36, 122, 123, 124, 125]], base = rows3.flat(), M = () => dev.motion[t]?.ev || [];
-    const more = () => [...new Set(M().map((e) => e.id))].filter((i) => !base.includes(i) && ok(i));
-    if (mem.id === null || !ok(mem.id)) mem.id = base.find(ok);
+    // une famille à la fois : ses réglages en grand. « En cours » réunit ceux qui ont une courbe, toutes familles confondues
+    const base = [...Array.from({ length: 8 }, (_, k) => pe + k), 0, 39, P.GLIDE, P.SGATE, 1, 2, 3, 4, 9, 10, 11, 12, 33, 34, 35, 36, 122, 123, 124, 125], M = () => dev.motion[t]?.ev || [], grp = (id) => fam(id) === "ENV 2" ? "ENV" : [P.GLIDE, P.SGATE].includes(id) ? "PISTE" : fam(id);
+    const used = () => [...new Set(M().map((e) => e.id))].filter(ok), more = () => used().filter((i) => !base.includes(i)), every = () => [...base.filter(ok), ...more()], FAMS = [["ON", "En cours"], ["SON", "Son"], ["PISTE", "Piste"], ["ENV", "Env"], ["LFO", "LFO"], ["FX", "FX"], ["INSERT", "Insert"]], mine = (g) => g === "ON" ? every().filter((i) => used().includes(i)) : every().filter((i) => grp(i) === g);
+    if (mem.id === null || !ok(mem.id)) mem.id = base.find(ok); if (mem.fam !== "ON" || !used().length) mem.fam = grp(mem.id);
+    const F = FAMS.map(([g, n]) => { const b = btn(fams, `<b>${n}</b><em></em>`, () => { const l = mine(g); if (!l.length) return; shut(); mem.fam = g; if (!l.includes(mem.id)) mem.id = l.find((i) => used().includes(i)) ?? l[0]; paint(); }); return [g, b]; });
     const wipeOne = (id) => { shut(); const l = M().filter((e) => e.id === id); if (!l.length) return; for (const e of l) dev.motionSet(t, e.s, e.id, null); say(`${label(id)} : automation effacée, le potard reprend la main (${val(id, dev.base(t, id))}).`); };
     // la bulle : ce que l'effacement va faire, sous la case touchée
     let pop = null; const shut = () => { pop?.remove(); pop = null; }, ask = (id, c) => { shut(); pop = el("button", "pop", `${ico("bin")}<span>Effacer ${label(id)}<small>retour au potard : ${val(id, dev.base(t, id))}</small></span>`); const a = area.getBoundingClientRect(), r = c.getBoundingClientRect(); pop.style.left = `${cl(r.left - a.left + r.width / 2 - 110, 0, a.width - 220)}px`; pop.style.top = `${r.bottom - a.top + 5}px`; pop.onclick = () => wipeOne(id); area.append(pop); };
@@ -193,22 +198,26 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     const draw = () => {
       head.innerHTML = ""; const o = quick(btn(head, ib("power", ""), () => { const m = dev.motion[t]; dev.motionOp(t, [1, +!(m?.on)]).catch(() => {}); })); o.dataset.k = "on";
       const k = quick(btn(head, "", () => { mem.kind ^= 1; paint(); })); k.dataset.k = "kind"; const g = quick(btn(head, ib("gum", "Gomme"), () => { mem.gum = !mem.gum; paint(); })); g.dataset.k = "gum";
-      sure(btn(head, ib("bin", "Tout"), null), () => dev.motionClear(t).catch(() => {})).setAttribute("aria-label", "Effacer toutes les automations de la piste"); pages(draw);
+      sure(btn(head, ib("bin", "Tout"), null), () => dev.motionClear(t).catch(() => {})).setAttribute("aria-label", "Effacer toutes les automations de la piste"); const np = Math.ceil(len() / 16); mem.pg = Math.min(mem.pg, np - 1); if (np > 1) pagesMap(np, curve);
       box.innerHTML = ""; bars = Array.from({ length: 16 }, (_, x) => { const b = el("div", "bar" + (x >> 2 & 1 ? " alt" : ""), "<output></output><i></i>"); box.append(b); return b; }); paint();
     };
-    let list = "";
+    // la courbe du réglage choisi, sur tout le motif : c'est elle que montre la carte des mesures
+    const curve = () => { const x = d(mem.id); return M().filter((e) => e.id === mem.id).map((e) => { const v = (e.v - x.min) / (x.max - x.min) * 92 + 8; return `<rect x="${e.s}" y="${(100 - v).toFixed(0)}" width="1" height="${v.toFixed(0)}"/>`; }).join(""); };
+    let list = "", np0 = Math.ceil(len() / 16);
     paint = () => {
-      const ex = more(), key = [...base.map(ok), ...ex].join(); if (key !== list) { list = key; chips.innerHTML = ""; chips.style.setProperty("--n", Math.max(10, 8 + ex.length)); rows3.forEach((l, y) => [...l, ...(y === 2 ? ex : [])].forEach((id, x) => { if (!ok(id)) return; const b = cell(id); b.style.gridArea = `${y + 1}/${x + 1}`; chips.append(b); })); }
+      if (np0 !== Math.ceil(len() / 16)) { np0 = Math.ceil(len() / 16); return draw(); } if (mem.fam === "ON" && !used().length) mem.fam = grp(mem.id);
+      F.forEach(([g, b]) => { const l = mine(g), k = l.filter((i) => used().includes(i)).length; press(b, g === mem.fam); b.disabled = !l.length; b.classList.toggle("has", k > 0); b.lastChild.textContent = k || ""; });
+      const l = mine(mem.fam), key = mem.fam + l.join(); if (key !== list) { list = key; chips.innerHTML = ""; chips.classList.toggle("on", mem.fam === "ON"); chips.style.setProperty("--n", l.length > 10 ? Math.ceil(l.length / 2) : Math.max(4, l.length)); chips.append(...l.map(cell)); }
       const n = len(); for (const b of chips.children) {
         const id = +b.dataset.id, ev = M().filter((e) => e.id === id), x = d(id), h = ev.map((e) => { const v = (e.v - x.min) / (x.max - x.min) * 92 + 8; return `<rect x="${e.s}" y="${(100 - v).toFixed(0)}" width="1" height="${v.toFixed(0)}"/>`; }).join(""); press(b, id === mem.id); b.classList.toggle("has", ev.length > 0);
         if (b.h !== n + h) { b.h = n + h; b.firstChild.setAttribute("viewBox", `0 0 ${n} 100`); b.firstChild.innerHTML = h; }
       }
       const q = (k) => head.querySelector(`[data-k=${k}]`), on = dev.motion[t]?.on ?? true; q("on").lastChild.textContent = on ? "Active" : "Coupée"; press(q("on"), on); if (q("kind").v !== mem.kind) { q("kind").v = mem.kind; q("kind").innerHTML = mem.kind ? ib("one", "Ce pas") : ib("held", "Tenu"); q("kind").setAttribute("aria-label", mem.kind ? "Ce pas seulement" : "Tient jusqu'au suivant"); } press(q("gum"), mem.gum);
-      const x = d(mem.id), own = dev.base(t, mem.id); bars.forEach((b, k) => { const i = mem.pg * 16 + k, e = M().find((e) => e.s === i && e.id === mem.id), v = e ? e.v : own; b.classList.toggle("on", !!e); b.classList.toggle("hold", !!e && !e.k); b.classList.toggle("no", i >= len()); b.classList.toggle("h", dev.head[t] === i); b.style.setProperty("--v", (v - x.min) / (x.max - x.min)); b.firstChild.textContent = e ? show(x, v).join("") : ""; });
+      const x = d(mem.id), own = dev.base(t, mem.id); bars.forEach((b, k) => { const i = mem.pg * 16 + k, e = M().find((e) => e.s === i && e.id === mem.id), v = e ? e.v : own; b.classList.toggle("on", !!e); b.classList.toggle("hold", !!e && !e.k); b.classList.toggle("no", i >= len()); b.classList.toggle("h", dev.head[t] === i); b.style.setProperty("--v", (v - x.min) / (x.max - x.min)); b.firstChild.textContent = e ? show(x, v).join("") : ""; }); sync();
     };
     let f = null; const put = (ev, a) => { const r = box.getBoundingClientRect(), x1 = xAt(box, ev), y = cl(1 - (ev.clientY - r.top) / r.height, 0, 1), x0 = a ? a[0] : x1, y0 = a ? a[1] : y, n = Math.max(1, Math.abs(x1 - x0)), q = d(mem.id);
       for (let k = 0; k <= n; k++) { const x = Math.round(x0 + (x1 - x0) * k / n), i = mem.pg * 16 + x; if (i < len()) dev.motionSet(t, i, mem.id, mem.gum ? null : Math.round(q.min + (y0 + (y - y0) * k / n) * (q.max - q.min)), mem.kind).then((rc) => { if (rc === 2) say("Mémoire d'automation pleine : elle est partagée par les six pistes."); else if (rc === 3) say(RC[3]); }, () => {}); } return [x1, y]; };
-    box.onpointerdown = (ev) => { if (f) return; box.setPointerCapture(ev.pointerId); f = { id: ev.pointerId, l: put(ev) }; }; box.onpointermove = (ev) => { if (f?.id === ev.pointerId) f.l = put(ev, f.l); }; box.onpointerup = box.onpointercancel = () => { f = null; };
+    box.onpointerdown = (ev) => { if (f) return; pause(); box.setPointerCapture(ev.pointerId); f = { id: ev.pointerId, l: put(ev) }; }; box.onpointermove = (ev) => { if (f?.id === ev.pointerId) f.l = put(ev, f.l); }; box.onpointerup = box.onpointercancel = () => { f = null; };
     on("motion", soon); on("head", soon); draw(); dev.readMotion(t).catch(() => {});
   }
 

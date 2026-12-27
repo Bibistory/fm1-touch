@@ -54,7 +54,7 @@ export class Link {
     this.pump();
   }
   receive(d) {
-    if (d.length === 1 && d[0] >= 0xF8) return this.on.clock?.(d[0]);
+    if (d.length === 1 && d[0] >= 0xF8) return this.on.clock?.(d[0]); if (d[0] >> 4 === 9 && d[2]) return this.on.note?.(d[1]);
     if (d.length < 6 || d[0] !== 0xF0 || d[1] !== 0x7D || d[2] !== 0x46 || d[3] !== 0x4C) return;
     const cmd = d[4], a = d.subarray(5, d.length - 1), c = this.cur;
     if (cmd === C.CAST && (a.length === 21 || (a.length === 1 && a[0] === 127))) return this.on.cast?.(a);

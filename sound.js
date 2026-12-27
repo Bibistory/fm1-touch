@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Le son de la piste, dans la barre du haut, visible partout : le moteur, et dessous son preset (sur le FM-1, le potard PRESETS les parcourt tous).
 // Toucher ouvre la liste par-dessus l'écran en cours ; les types à gauche, les presets du type à droite. S.open : la liste est ouverte.
-import { icon } from "./skiff.js";
+import { P, icon, isDrum, show as text } from "./skiff.js";
+// majeur et mineur en toutes lettres, les autres gammes sous leur nom du FM-1
+const long = (n) => ({ MAJ: "majeur", MIN: "mineur" })[n] || n;
 export function buildSound(B, { dev, el, say, S, host }) {
-  B.innerHTML = "<span></span><b></b>"; const [T, N] = B.children;
+  B.innerHTML = "<span></span><b></b><em></em>"; const [T, N, K] = B.children;
   const engs = () => dev.engList(dev.sel), pres = () => { const s = dev.sound(); return dev.presets(s.eng); };
   const at = () => { const s = dev.sound(); return pres().findIndex((q) => q.slot === s.slot && (s.slot !== undefined || q.preset === s.preset)); };
   const load = (w) => dev.pickSound(w).then((m) => { if (m) say(m); }, () => {});
@@ -20,7 +22,8 @@ export function buildSound(B, { dev, el, say, S, host }) {
   };
   const sync = () => {
     const s = dev.sound(), l = pres(), i = at(), n = l[i]?.name ?? "…"; T.innerHTML = icon(s.eng) + "<i></i>"; T.lastChild.textContent = `${dev.sel + 1} ${dev.engines[s.eng]}`; N.textContent = n;
-    B.setAttribute("aria-label", `Son de la piste ${dev.sel + 1} : ${dev.engines[s.eng]}, ${n}`);
+    const p = dev.t[dev.sel].p, g = isDrum(s.eng) || !p[P.SCALE] ? "" : `${text(dev.dsc(P.ROOT), p[P.ROOT])[0]} ${long(dev.dsc(P.SCALE).names[p[P.SCALE]])}`; K.textContent = g; K.hidden = !g;
+    B.setAttribute("aria-label", `Son de la piste ${dev.sel + 1} : ${dev.engines[s.eng]}, ${n}${g && ", gamme " + g}`);
     const k = JSON.stringify([S.open, s, l.length, dev.sel]); if (k !== sig || S.open && over?.parentNode !== host()) { sig = k; list(); }
   };
   const show = () => { S.open = !S.open; S.eng = null; sync(); if (S.open) dev.readUser().then(sync, () => {}); };
