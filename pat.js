@@ -57,16 +57,18 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
   const xAt = (box, ev) => { const r = box.getBoundingClientRect(); return cl(Math.floor((ev.clientX - r.left) / r.width * 16), 0, 15); };
   let paint = () => {};
   const on = (n, f) => { dev.addEventListener(n, f); offs.push(() => dev.removeEventListener(n, f)); };
-  let frame = () => {}, cursor = () => {}, raf = 0; const soon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); }; offs.push(() => cancelAnimationFrame(raf));
+  let frame = () => {}, cursor = () => {}, front = () => {}, tag = () => null, raf = 0; const soon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); }; offs.push(() => cancelAnimationFrame(raf));
 
-  if (tab < 2) notes(tab === 1); else if (tab === 2) motif(); else if (tab === 3) auto(); else song();
+  if (tab < 2) notes(); else if (tab === 2) motif(); else if (tab === 3) auto(); else song();
   function off() { offs.forEach((f) => f()); }
-  return { off, mix: soon, frame: () => frame(), cursor: (c) => cursor(c) };
+  return { off, mix: soon, frame: () => frame(), cursor: (c) => cursor(c), front: (i) => front(i), tag: (i) => tag(i) };
+  // la case du potard tourné s'allume, comme dans Arp
+  function hot(e) { if (!e) return; e.classList.add("hot"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("hot"), 700); }
 
-  // --- NOTES : les quatre réglages des pas choisis. FEEL (F) : seize cases, puis ses quatre réglages
-  function notes(F) {
-    const D = drum(t), strip = el("div", "pick16"), box = el("section", "apg act"); if (F) { area.classList.add("arps"); area.append(strip, el("div", "khead", [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")), box); } else { area.className = "pat nk"; area.append(box); }
-    box.setAttribute("aria-label", `Page ${F ? "FEEL" : "NOTES"} du FM-1`); let cells = [], ps = [], shot = null;
+  // --- NOTES et FEEL, une ligne chacune sous les mêmes quatre colonnes ; le cadre suit SELECT. La grille est dessous (seq.js)
+  function notes() {
+    const D = drum(t), secs = ["NOTES", "FEEL"].map((n, k) => { const s = el("section", "apg", `<span class="pn">${n}</span>`); s.setAttribute("aria-label", `Page ${n} du FM-1`); s.addEventListener("pointerdown", () => { if (F !== k) grid.front(k); }, true); return s; }), [box, fbox] = secs; const kh = el("div", "khead", "<b></b>" + [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")); area.className = "pat nk"; area.append(kh, ...secs);
+    let F = tab, ps = [], shot = null; front = (i) => { F = i; secs.forEach((s, k) => s.classList.toggle("act", k === i)); paint(); };
     const range = () => { const r = []; for (let i = Math.min(...mem.sel); i <= Math.max(...mem.sel) && i < len(); i++) r.push(i); return r; }, lit = () => range().filter((i) => S()[i] && S()[i].time === 0 && (S()[i].notes.length || S()[i].hit)), one = () => S()[lit()[0]];
     const snap = () => { if (!all()) { shot = null; say("Lecture du motif en cours…"); return 0; } shot = { s: S().slice(0, len()), on: lit(), gate: dev.motion[t]?.ev.filter((e) => e.id === P.SGATE) || [] }; return 0; };
     const write = (n) => n.forEach((s, i) => { if (!same(s, S()[i])) dev.putStep(t, i, s); });
@@ -74,9 +76,9 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     const lenVal = () => { const i = lit()[0]; if (i === undefined || !all()) return 0; const w = notesOf(S().slice(0, len()), len()), n = starts(w, i)[0]; if (n === undefined) return 0; const l = lenAt(w, i, n), g = dev.motion[t]?.ev.find((e) => e.s === i && e.id === P.SGATE); return l > 1 ? l : g && g.v < 127 ? g.v / 127 : dev.t[t].p[P.SGATE] < 127 ? dev.t[t].p[P.SGATE] / 127 : 1; };
     const transpose = (n, d) => { const sc = scales[dev.t[t].p[P.SCALE]] || scales[0], u = Math.sign(d); for (; d; d -= u) do n += u; while (n > 0 && n < 128 && !sc.includes((n - dev.t[t].p[P.ROOT] + 144) % 12)); return n; };
     const none = [null], v1 = (f) => () => { const s = one(); return s ? f(s) : none; };
-    if (F) feel(); else if (D) {
+    if (D) {
       // LANE : la voie choisie, la même que sur le FM-1
-      const L = el("div", "t ln", "<b>LANE</b><output></output>"); L.setAttribute("role", "button"); L.onclick = () => dev.pickTo("glane", (dev.glane + 1) % 8); box.append(L); ps.push(() => { L.lastChild.textContent = lanes[dev.glane]; });
+      const L = el("div", "t ln", "<b>LANE</b><output></output>"); L.setAttribute("role", "button"); L.onclick = () => grid.lane((dev.glane + 1) % 8); box.append(L); ps.push(() => { L.lastChild.textContent = lanes[dev.glane]; });
       const H = [el("div", "t tg1", "<b>HIT</b>"), el("div", "t tg1", "<b>ACC</b>")], tog = (acc) => () => { const r = range(), bit = 1 << dev.glane, v = !r.every((i) => S()[i] && ((acc ? (S()[i].flags & 1 ? hits(S()[i]) : S()[i].acc) : hits(S()[i])) & bit)); if (r.some((i) => !S()[i])) return; for (const i of r) {
         const s = S()[i], h = hits(s), a = s.flags & 1 ? h : s.acc, nh = acc ? h : v ? h | bit : h & ~bit; if (acc && !(h & bit)) continue; const na = (acc ? (v ? a | bit : a & ~bit) : a) & nh, m = s.time === 0 ? [...s.more] : [100, 1, 0, 0, 32, 0];
         dev.putStep(t, i, nh ? { ...s, time: 0, notes: [], hit: nh, acc: na, flags: s.time === 0 ? s.flags & ~1 : 0, vel: s.vel || 100, more: m } : { notes: [], time: 2, flags: 0, vel: 100, hit: 0, acc: 0, more: [100, 1, 0, 0, 32, 0] }); } };
@@ -92,48 +94,40 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
         for (const i of shot.on) dev.motionSet(t, i, P.SGATE, x < 3 ? GATES[x] : dev.t[t].p[P.SGATE] < 127 && l === 1 ? 127 : null, 1).then((rc) => { if (rc === 2) say("Mémoire d'automation pleine."); }, () => {});
       }, v1(() => { const v = lenVal(); return !v ? none : [cl(v / 16, .02, 1), v >= 1 ? v : Math.round(v * 100), v >= 1 ? "pas" : "%"]; }), true));
     }
-    if (!F) ps.push(tile(box, "VELOCITY", snap, (_, d) => each((s) => { s.vel = cl(Math.round((s.vel || 96) + d * 126), 1, 127); }), v1((s) => [(s.vel || 96) / 127, s.vel || 96]), true));
-    // les pas choisis, dans l'ordre des potards ; une case montre la valeur du dernier potard tourné
-    function feel() {
-    const c0 = () => { snap(); return one()?.more[0] ?? 100; };
-    const C = el("div", "chc"); box.append(C); ps.push(tile(C, "CHANCE", c0, (s, d) => { const v = cl(Math.round(s + d * 100), 1, 100); each((b) => { b.more[0] = v; b.more[3] = 0; }); }, v1((s) => [s.more[3] ? 0 : s.more[0] / 100, s.more[3] ? "–" : s.more[0], s.more[3] ? "" : "%"])));
-    const Cb = btn(C, "", () => { const v = el("div", "over"), l = el("div", "t pick", "<b>Condition : quand le pas joue</b>"); v.dataset.k = 0; l.style.setProperty("--n", 4); COND.forEach((n, k) => { const b = btn(l, n, () => { snap(); each((s) => { if (k !== s.more[3]) s.more[0] = 100; s.more[3] = k; }); v.remove(); paint(); }); press(b, (one()?.more[3] || 0) === k); }); v.append(l); area.append(v); }, "cnd"); ps.push(() => { const k = one()?.more[3] || 0; Cb.textContent = COND[k] + " ▾"; press(Cb, k > 0); });
-    const R = el("div", "seg t rat", "<b>RATCHET</b>"); [1, 2, 3, 4, 5].forEach((n) => { const b = btn(R, n === 5 ? "Flam" : "×" + n, () => { snap(); each((s) => { s.more[1] = n === 5 ? 1 : n; s.more[2] = +(n === 5); }); }); ps.push(() => { const s = one(); press(b, s && (s.more[2] ? 5 : s.more[1]) === n); }); }); box.append(R);
-    ps.push(tile(box, "NUDGE", () => { snap(); return (one()?.more[4] ?? 32) - 32; }, (s, d) => { let v = cl(Math.round(s + d * 64), -32, 31); if (Math.abs(v) < 2) v = 0; each((b) => { b.more[4] = v + 32; }); }, v1((s) => { const v = s.more[4] - 32; return [(v + 32) / 63, v ? (v > 0 ? "+" : "") + v : "Pile", v ? "/64" : ""]; })));
-    const Y = el("div", "t col2", "<b>TYPE</b>"); for (const [n, bit] of D ? [["Accent du pas", 1]] : [["Accent", 1], ["Glissé", 2]]) { const b = btn(Y, n, () => { snap(); const v = !(one()?.flags & bit); each((s) => { s.flags = v ? s.flags | bit : s.flags & ~bit; }); }); ps.push(() => press(b, one()?.flags & bit)); } box.append(Y);
-    }
-    [...box.children].forEach((e, k) => { e.dataset.k = k; if (!F) e.querySelector("b").insertAdjacentHTML("afterbegin", `<i>${k + 1}</i>`); else e.addEventListener("pointerdown", () => { mem.fk = k; soon(); }, true); });
-    if (F) on("knob", (e) => { if (e.detail.k < 4) { mem.fk = e.detail.k; soon(); } });
-    const what = (s) => { const m = s.more; return [m[3] ? COND[m[3]] : m[0] + "%", m[2] ? "Flam" : "×" + m[1], m[4] === 32 ? "0" : (m[4] > 32 ? "+" : "") + (m[4] - 32), ["–", "ACC", "SLD", "A+S"][s.flags & 3]][mem.fk]; }, plain = (s) => [s.more[0] === 100 && !s.more[3], s.more[1] === 1 && !s.more[2], s.more[4] === 32, !(s.flags & 3)][mem.fk];
-    cursor = (c) => { if (fi !== null || c >= len() || !dev.onStep()) return; mem.sel = [c, c]; if (c >> 4 !== mem.pg) { mem.pg = c >> 4; if (F) draw(); else grid.page(); } else paint(); };
-    const draw = () => {
-      if (!F) return paint();
-      head.innerHTML = ""; head.append(el("span", "hint", "Touche un pas allumé, ou glisse sur plusieurs")); pages(() => { mem.sel = [mem.pg * 16, mem.pg * 16]; draw(); });
-      strip.innerHTML = ""; cells = Array.from({ length: 16 }, (_, x) => { const c = el("div", "c" + (x >> 2 & 1 ? " alt" : "")); strip.append(c); return c; }); dev.watchSteps([0, len()], t); paint();
-    };
-    paint = () => { cells.forEach((c, x) => { const i = mem.pg * 16 + x, s = S()[i], o = !!s && s.time !== 2 && (s.time === 1 || s.notes.length > 0 || s.hit > 0), a = Math.min(...mem.sel), b = Math.max(...mem.sel); c.classList.toggle("on", o); c.classList.toggle("tie", o && s.time === 1); c.classList.toggle("no", i >= len()); c.classList.toggle("sel", i >= a && i <= b); c.classList.toggle("h", dev.head[t] === i); c.classList.toggle("dim", o && s.time === 0 && plain(s)); c.innerHTML = !o ? i + 1 : s.time === 1 ? "" : `<small>${i + 1}</small>${what(s)}`; }); grid?.marks(); ps.forEach((f) => f()); };
-    let fi = null; strip.onpointerdown = (ev) => { const i = mem.pg * 16 + xAt(strip, ev); if (i >= len()) return; fi = ev.pointerId; strip.setPointerCapture(fi); mem.sel = [i, i]; paint(); };
-    strip.onpointermove = (ev) => { if (ev.pointerId !== fi) return; mem.sel[1] = Math.min(len() - 1, mem.pg * 16 + xAt(strip, ev)); paint(); }; strip.onpointerup = strip.onpointercancel = () => { if (fi !== null) dev.cursorTo(mem.sel[1]); fi = null; };
-    if (mem.sel.some((i) => i >= len())) mem.sel = [0, 0]; dev.readMotion(t).catch(() => {}); on("step", (e) => { if (e.detail.t === t) soon(); }); on("motion", soon); on("head", soon); draw();
+    ps.push(tile(box, "VELOCITY", snap, (_, d) => each((s) => { s.vel = cl(Math.round((s.vel || 96) + d * 126), 1, 127); }), v1((s) => [(s.vel || 96) / 127, s.vel || 96]), true));
+    // FEEL : tirer, ou les flèches pour RATCHET ; « Quand » ouvre les conditions
+    const C = el("div", "chc"); fbox.append(C); ps.push(tile(C, "CHANCE", () => { snap(); return one()?.more[0] ?? 100; }, (s, d) => { const v = cl(Math.round(s + d * 100), 1, 100); each((b) => { b.more[0] = v; b.more[3] = 0; }); }, v1((s) => [s.more[3] ? 0 : s.more[0] / 100, s.more[3] ? COND[s.more[3]] : s.more[0], s.more[3] ? "" : "%"]), true));
+    btn(C, "▾", () => { const v = el("div", "over"), l = el("div", "t pick", "<b>Condition : quand le pas joue</b>"); v.dataset.k = 0; l.style.setProperty("--n", 8); COND.forEach((n, k) => { const b = btn(l, n, () => { snap(); each((s) => { if (k !== s.more[3]) s.more[0] = 100; s.more[3] = k; }); v.remove(); paint(); }); press(b, (one()?.more[3] || 0) === k); }); v.append(l); area.parentNode.append(v); }, "cnd").setAttribute("aria-label", "Condition");
+    const X = el("div", "t mv", "<b>RATCHET</b>"), rt = (s) => s.more[2] ? 5 : s.more[1], rn = (n) => n === 5 ? "Flam" : "×" + n, rs = (d) => () => { snap(); const s = one(); if (!s) return; const n = cl(rt(s) + d, 1, 5); each((b) => { b.more[1] = n === 5 ? 1 : n; b.more[2] = +(n === 5); }); };
+    btn(X, "◀", rs(-1)).setAttribute("aria-label", "Moins de répétitions"); const xo = el("output"); X.append(xo); btn(X, "▶", rs(1)).setAttribute("aria-label", "Plus de répétitions"); fbox.append(X); ps.push(() => { const s = one(); xo.textContent = s ? rn(rt(s)) : "--"; });
+    ps.push(tile(fbox, "NUDGE", () => { snap(); return (one()?.more[4] ?? 32) - 32; }, (s, d) => { let v = cl(Math.round(s + d * 64), -32, 31); if (Math.abs(v) < 2) v = 0; each((b) => { b.more[4] = v + 32; }); }, v1((s) => { const v = s.more[4] - 32; return [(v + 32) / 63, v ? (v > 0 ? "+" : "") + v : "0", v ? "/64" : ""]; }), true));
+    const Y = el("div", "t typ", "<b>TYPE</b>"); for (const [n, bit, a] of D ? [["ACC", 1, "Accent du pas"]] : [["ACC", 1, "Accent"], ["SLD", 2, "Glissé"]]) { const b = btn(Y, n, () => { snap(); const v = !(one()?.flags & bit); each((s) => { s.flags = v ? s.flags | bit : s.flags & ~bit; }); }); b.setAttribute("aria-label", a); ps.push(() => press(b, one()?.flags & bit)); } fbox.append(Y);
+    secs.forEach((q, f) => q.querySelectorAll(":scope > :not(.pn)").forEach((e, k) => { e.dataset.k = k; if (f) e.addEventListener("pointerdown", () => { mem.fk = k; soon(); }, true); }));
+    on("knob", ({ detail: { k } }) => { if (k > 3) return; hot(secs[F].querySelector(`[data-k="${k}"]`)); hot(kh.children[k + 1]); if (F) { mem.fk = k; soon(); } });
+    // sur FEEL, la ligne des pas montre ce que le dernier potard a changé
+    tag = (i) => { const s = S()[i]; if (!F || !s || s.time !== 0 || !(s.notes.length || s.hit)) return null; const m = s.more; return [m[3] ? COND[m[3]] : m[0] < 100 ? m[0] : null, m[2] ? "Flam" : m[1] > 1 ? "×" + m[1] : null, m[4] === 32 ? null : (m[4] > 32 ? "+" : "") + (m[4] - 32), [null, "ACC", "SLD", "A+S"][s.flags & 3]][mem.fk]; };
+    cursor = (c) => { if (c >= len() || !dev.onStep()) return; mem.sel = [c, c]; if (c >> 4 !== mem.pg) { mem.pg = c >> 4; grid.page(); } else paint(); };
+    paint = () => { grid.marks(); ps.forEach((f) => f()); };
+    if (mem.sel.some((i) => i >= len())) mem.sel = [0, 0]; dev.readMotion(t).catch(() => {}); on("step", (e) => { if (e.detail.t === t) soon(); }); on("motion", soon); front(F);
   }
 
   // --- PATTERN : longueur, division, swing, gate, sens ; et les outils
   function motif() {
-    const D = drum(t), box = el("div", "tiles"), prev = el("div", "prev"), T = el("div", "tools"); area.append(box, prev, T); let marks = [], n0 = 0, u = null;
-    fader(box, 0, P.SLEN); times(box, P.SDIV, ["4BAR", "2BAR", "1/1", "1/2", "1/4", "1/8", "8T", "1/16", "16T", "1/32"], 5); fader(box, 2, P.SSWING); fader(box, 3, P.SGATE); pick(box, P.DIR, 2);
-    [...box.children].forEach((e, k) => { if (k > 3) return e.style.setProperty("--c", "var(--ink)"); e.dataset.k = k; e.querySelector("b").insertAdjacentHTML("afterbegin", `<i>${k + 1}</i>`); });
+    const D = drum(t), box = el("section", "apg act"), prev = el("div", "prev"), low = el("section", "apg low"), T = el("div", "tools"); area.className = "pat p2 arps"; area.append(el("div", "khead", [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")), box, prev, low); let marks = [], n0 = 0, u = null;
+    level(box, P.SLEN, [16, 32, 48, 64].map((n) => [String(n), n])); times(box, P.SDIV, ["1/4", "1/8", "8T", "1/16", "16T", "1/32"], 3); level(box, P.SSWING); level(box, P.SGATE); [...box.children].forEach((e, k) => { e.dataset.k = k; });
+    pick(low, P.DIR, 2); low.append(T); on("knob", ({ detail: { k } }) => { const q = dev.eu ? T : box; if (k < 4) { hot(q.children[k]); hot(area.firstChild.children[k]); } });
     const busy = () => { T.classList.toggle("busy", dev.tooling && !dev.eu); if (u) { const e = dev.hist.past.at(-1); u.disabled = !e?.fw || e.t !== t; } }, run = async (f) => { if (dev.tooling && !dev.eu) return; if (!dev.panel) return say("Il faut Skiff 2.7 ou plus pour les outils."); try { await f(); } catch { /* câble */ } busy(); };
     const lanesRow = () => { if (!D) return; const L = el("div", "lrow"); lanes.forEach((n, l) => { const b = btn(L, n, () => { dev.pickTo("glane", l); [...L.children].forEach((x, k) => press(x, k === l)); }); press(b, l === dev.glane); }); T.append(L); };
     const plain = () => {
-      T.innerHTML = ""; T.className = "tools" + (D ? " dr" : ""); const G = el("div", "tg"); lanesRow(); T.append(G);
+      T.innerHTML = ""; T.className = "tools" + (D ? " dr" : ""); low.classList.remove("act", "eut"); box.classList.add("act"); const G = el("div", "tg"); lanesRow(); T.append(G);
       for (const [n, k, w] of TOOLS) if (!w || D) btn(G, n, () => run(() => dev.tool(k, w === "lane" ? dev.glane : undefined)), w === "lane" ? "ln" : "");
       btn(G, "Euclide…", euclid); u = btn(G, "Annuler", () => run(() => dev.hist.step(-1)), "un"); busy();
     };
     const euclid = () => run(async () => {
       const e = mem.eu; e.n = Math.min(e.n, len()); e.h = Math.min(e.h, e.n); e.r %= e.n; if (!await dev.euOpen(D ? dev.glane : undefined, [e.h, e.n, e.r])) return;
-      u = null; T.innerHTML = ""; T.className = "tools eu"; const q = [], row = (label, get, set, max) => { let s0; q.push(tile(T, label, () => { s0 = get(); return s0; }, (s, d) => { set(cl(Math.round(s + d * Math.max(8, max())), 0, max())); e.h = Math.min(e.h, e.n); e.r %= e.n; dev.euSet([e.h, e.n, e.r]); q.forEach((f) => f()); }, () => [get() / Math.max(1, max()), get()])); };
+      u = null; T.innerHTML = ""; T.className = "tools eu"; low.classList.add("act", "eut"); box.classList.remove("act"); const q = [], row = (label, get, set, max) => { let s0; q.push(tile(T, label, () => { s0 = get(); return s0; }, (s, d) => { set(cl(Math.round(s + d * Math.max(8, max())), 0, max())); e.h = Math.min(e.h, e.n); e.r %= e.n; dev.euSet([e.h, e.n, e.r]); q.forEach((f) => f()); }, () => [get() / Math.max(1, max()), get()])); };
       row("Coups", () => e.h, (v) => { e.h = v; }, () => e.n); row("Sur", () => e.n, (v) => { e.n = Math.max(1, v); }, len); row("Rotation", () => e.r, (v) => { e.r = v; }, () => e.n - 1);
-      const end = (ok) => () => run(async () => { await dev.euClose(ok); plain(); }); btn(T, "Valider", end(true), "ok"); btn(T, "Abandonner", end(false)); q.forEach((f) => f());
+      const end = (ok) => () => run(async () => { await dev.euClose(ok); plain(); }); const E = el("div", "ends"); btn(E, "Valider", end(true), "ok"); btn(E, "Abandonner", end(false)); T.append(E); [...T.children].forEach((e, k) => { if (k < 3) e.dataset.k = k; }); q.forEach((f) => f());
     });
     offs.push(() => { if (dev.eu) dev.euClose(true).catch(() => {}); });
     paint = () => { if (n0 !== len()) { n0 = len(); prev.innerHTML = ""; marks = Array.from({ length: n0 }, (_, i) => { const m = el("i", i % 16 === 0 ? "b" : ""); prev.append(m); return m; }); for (let i = 0; i < n0; i++) if (!S()[i]) dev.readStep(t, i).catch(() => {}); }

@@ -22,14 +22,14 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   const on = (s) => !!s && s.time !== 2 && (s.time === 1 || s.notes.length > 0 || s.hit > 0);
   root.innerHTML = ""; const bar = el("div", "bar2"), tb = el("div", "tabs"), head = el("div"), side = el("div", "side"), body = el("div", "body"), foot = el("div", "foot"); let grid = el("div", "grid"), pat = null; head.id = "sq"; bar.append(tb, head);
   root.append(bar, side, body, foot); foot.hidden = true;
-  TABS.forEach((n, i) => { const b = el("button", "", `<i>${i + 1}</i>${n}`); b.onclick = () => { if (!i && !tab) six = false; tab = i; draw(); }; tb.append(b); });
+  TABS.forEach((n, i) => { const b = el("button", "", `<i>${i + 1}</i>${n}`); b.onclick = () => { if (i < 2 && tab < 2 && !six) return front(i); if (i < 2) six = false; tab = i; draw(); }; tb.append(b); });
   let cells = [], rows = [], geo = "";
   // au contact du doigt, sans attendre qu'il se lève ; le clic ne sert qu'au clavier
   const press = (b, f) => { b.onpointerdown = f; b.onclick = (ev) => { if (!ev.detail) f(); }; };
   const labs = dev.t.map((t, i) => {
     const r = el("div", "lab"); r.style.setProperty("--c", col[i]); const b = el("button", "", `${icon(t.eng)}<b>${i + 1}</b>`), m = el("button", "mu"); b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.engines[t.eng]}`);
-    press(b, () => { if (tab === 4) return; const o = six && !tab; if (o) six = false; if (dev.sel !== i) dev.select(i).catch(() => {}); else if (o) draw(); });
-    press(m, () => wipe && !tab ? erase([i]) : dev.toggle(i).catch(() => {})); r.append(b, m); side.append(r); return [r, b, m];
+    press(b, () => { if (tab === 4) return; const o = six && tab < 2; if (o) six = false; if (dev.sel !== i) dev.select(i).catch(() => {}); else if (o) draw(); });
+    press(m, () => wipe && tab < 2 ? erase([i]) : dev.toggle(i).catch(() => {})); r.append(b, m); side.append(r); return [r, b, m];
   });
   // les lignes d'une piste mélodique : sa gamme, plus les notes déjà posées hors gamme
   function noteRows(t) {
@@ -52,11 +52,11 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
     pat?.off(); pat = null; [...tb.children].forEach((b, i) => b.setAttribute("aria-pressed", i === tab)); foot.hidden = true; body.innerHTML = ""; body.className = "body"; root.classList.toggle("song", tab === 4);
     const q = FAM.SEQ.pages[tab]; if (dev.loc?.page !== q) dev.go("SEQ", q); if (topT !== dev.sel) { topT = dev.sel; top = null; }
     const o = { foot, head, el, say, drag, fader, pick, times, level, col, scales: SCALES, lanes: LANES, name, hits, drum }; zoom = six ? null : dev.sel;
-    if (tab) { dev.stepsOn = null; cells = []; rows = []; zoom = dev.sel; const area = el("div"); body.append(area); pat = buildPat(dev, tab, { area, ...o }); geo = key(); return mix(); }
+    if (tab > 1) { dev.stepsOn = null; cells = []; rows = []; zoom = dev.sel; const area = el("div"); body.append(area); pat = buildPat(dev, tab, { area, ...o }); geo = key(); return mix(); }
     const n = Math.max(1, Math.ceil(Math.max(...(zoom === null ? dev.t.map((_, i) => len(i)) : [len(zoom)])) / 16)); mem.pg = Math.min(mem.pg, n - 1);
     body.className = "body" + (zoom === null ? "" : " roll"); const area = el("div"), nums = el("div", "nums"); if (zoom !== null) body.append(area, nums); body.append(grid);
     dev.watchSteps(zoom === null ? [mem.pg * 16, mem.pg * 16 + 16] : [0, len(zoom)], zoom ?? 0);
-    if (zoom !== null) { if (mem.sel.some((i) => i >= len(zoom))) mem.sel = [0, 0]; pat = buildPat(dev, 0, { area, ...o, foot: el("div"), head: el("div"), grid: { page: draw, marks } }); strip(nums); }
+    if (zoom !== null) { if (mem.sel.some((i) => i >= len(zoom))) mem.sel = [0, 0]; pat = buildPat(dev, tab, { area, ...o, foot: el("div"), head: el("div"), grid: { page: draw, marks, front, lane: laneTo } }); strip(nums); }
     head.innerHTML = ""; const btn = (h, f, a) => { const b = el("button", "", h); b.onclick = f; if (a !== undefined) b.setAttribute("aria-pressed", a); head.append(b); return b; };
     btn("6 pistes", () => { six = !six; draw(); }, six);
     if (n > 1) for (let i = 0; i < n; i++) btn(`${i * 16 + 1}`, () => { mem.pg = i; if (zoom !== null) { mem.sel = [i * 16, i * 16]; dev.cursorTo(i * 16); } draw(); }, i === mem.pg).setAttribute("aria-label", `Pas ${i * 16 + 1} à ${i * 16 + 16}`);
@@ -65,15 +65,19 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
     rows = zoom === null ? dev.t.map((_, t) => ({ t })) : drum(zoom) ? LANES.map((_, l) => ({ t: zoom, l })) : noteRows(zoom).rows.map((note) => ({ t: zoom, note }));
     grid.className = "grid" + (zoom === null ? "" : " zoom"); grid.style.gridTemplateRows = `repeat(${rows.length},minmax(0,1fr))`; grid.innerHTML = ""; cells = [];
     rows.forEach((r, y) => {
-      if (zoom !== null) { const e = el("div", "nm", r.l !== undefined ? LANES[r.l] : name(r.note)); e.style.setProperty("--c", col[r.t]); if (wipe) { e.classList.add("er"); e.setAttribute("role", "button"); e.setAttribute("aria-label", `Effacer ${e.textContent}`); e.textContent = "✕ " + e.textContent; e.onpointerdown = (ev) => { ev.stopPropagation(); erase([r.t], r); }; } else if (r.l !== undefined) { e.dataset.l = r.l; e.setAttribute("role", "button"); e.onpointerdown = (ev) => { ev.stopPropagation(); dev.pickTo("glane", r.l); }; } else e.classList.toggle("rt", (r.note - dev.t[r.t].p[P.ROOT] + 144) % 12 === 0); grid.append(e); }
+      if (zoom !== null) { const e = el("div", "nm", r.l !== undefined ? LANES[r.l] : name(r.note)); e.style.setProperty("--c", col[r.t]); if (wipe) { e.classList.add("er"); e.setAttribute("role", "button"); e.setAttribute("aria-label", `Effacer ${e.textContent}`); e.textContent = "✕ " + e.textContent; e.onpointerdown = (ev) => { ev.stopPropagation(); erase([r.t], r); }; } else if (r.l !== undefined) { e.dataset.l = r.l; e.setAttribute("role", "button"); e.onpointerdown = (ev) => { ev.stopPropagation(); laneTo(r.l); }; } else e.classList.toggle("rt", (r.note - dev.t[r.t].p[P.ROOT] + 144) % 12 === 0); grid.append(e); }
       cells.push(Array.from({ length: 16 }, (_, x) => { const e = el("button", "c" + (x >> 2 & 1 ? " alt" : "")); e.dataset.x = x; e.dataset.y = y; e.style.setProperty("--c", col[r.t]); e.onclick = (ev) => { if (!ev.detail) put(y, x, !lit(y, x)); }; grid.append(e); return e; }));
     });
     geo = key(); all(); heads(); marks(); mix();
   }
   // les notes d'un synthé, liaisons dépliées : une note longue se voit sur tous ses pas
-  let W = null, rf = 0; const roll = () => zoom !== null && !tab && !drum(zoom), all = () => { W = roll() ? notesOf(Array.from({ length: len(zoom) }, (_, i) => dev.steps[zoom][i] || REST), len(zoom)) : null; rows.forEach((_, y) => { for (let x = 0; x < 16; x++) paint(y, x); }); more(); };
+  let W = null, rf = 0; const roll = () => zoom !== null && tab < 2 && !drum(zoom), all = () => { W = roll() ? notesOf(Array.from({ length: len(zoom) }, (_, i) => dev.steps[zoom][i] || REST), len(zoom)) : null; rows.forEach((_, y) => { for (let x = 0; x < 16; x++) paint(y, x); }); more(); };
   // ▲ ou ▼ allumé : des notes de cette page sont hors de vue
   function more() { if (!W) return; const v = rows.map((q) => q.note), ns = W.slice(mem.pg * 16, mem.pg * 16 + 16).flatMap((w) => [...w.ns.keys()]); head.querySelector("[data-d='1']")?.classList.toggle("mo", ns.some((n) => n > v[0])); head.querySelector("[data-d='-1']")?.classList.toggle("mo", ns.some((n) => n < v.at(-1))); }
+  // NOTES ou FEEL : même écran, seul le cadre change de ligne
+  function front(i, seen) { tab = i; [...tb.children].forEach((b, k) => b.setAttribute("aria-pressed", k === i)); pat?.front(i); return seen || dev.loc?.page === FAM.SEQ.pages[i] ? Promise.resolve() : Promise.resolve(dev.go("SEQ", FAM.SEQ.pages[i])).catch(() => {}); }
+  // LANE est sur la page NOTES : l'y remettre avant de choisir
+  const laneTo = (l) => tab ? front(0).then(() => dev.pickTo("glane", l)) : dev.pickTo("glane", l);
   // les numéros de pas : toucher choisit le pas que règlent les potards, glisser en choisit plusieurs
   let numb = []; function strip(N) {
     numb = Array.from({ length: 16 }, (_, x) => { const e = el("span", "", String(mem.pg * 16 + x + 1)); N.append(e); return e; }); let id = null;
@@ -81,7 +85,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
     N.onpointerdown = (ev) => { if (id !== null) return; id = ev.pointerId; N.setPointerCapture(id); mem.sel = [at(ev), at(ev)]; pat?.mix(); marks(); }; N.onpointermove = (ev) => { if (ev.pointerId === id) { mem.sel[1] = at(ev); pat?.mix(); marks(); } }; N.onpointerup = N.onpointercancel = (ev) => { if (ev.pointerId === id) { id = null; dev.cursorTo(mem.sel[1]); } };
   }
   function marks() {
-    if (tab || zoom === null) return; const a = Math.min(...mem.sel), b = Math.max(...mem.sel), s = (x) => { const i = mem.pg * 16 + x; return i >= a && i <= b; }; numb.forEach((e, x) => { e.classList.toggle("sel", s(x)); e.classList.toggle("h", dev.head[zoom] === mem.pg * 16 + x); }); cells.forEach((l) => l.forEach((e, x) => e.classList.toggle("sc", s(x))));
+    if (tab > 1 || zoom === null) return; const a = Math.min(...mem.sel), b = Math.max(...mem.sel), s = (x) => { const i = mem.pg * 16 + x; return i >= a && i <= b; }; numb.forEach((e, x) => { const v = pat?.tag(mem.pg * 16 + x) ?? null; e.textContent = v ?? mem.pg * 16 + x + 1; e.classList.toggle("v", v !== null); e.dataset.k = mem.fk; e.classList.toggle("sel", s(x)); e.classList.toggle("h", dev.head[zoom] === mem.pg * 16 + x); }); cells.forEach((l) => l.forEach((e, x) => e.classList.toggle("sc", s(x))));
     if (drum(zoom)) grid.querySelectorAll(".nm").forEach((e) => { e.setAttribute("aria-pressed", +e.dataset.l === dev.glane); });
   }
   const key = () => dev.t.map((t, i) => [t.eng, len(i), t.p[P.ROOT], t.p[P.SCALE]]).join();
@@ -145,7 +149,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   grid.onpointerdown = (ev) => {
     const p = find(ev); if (!p) return; grid.setPointerCapture(ev.pointerId); const [y, x] = p, r = rows[y], i = mem.pg * 16 + x; if (i >= len(r.t)) return say(`Cette piste s'arrête au pas ${len(r.t)}.`); const o = lit(y, x);
     if (zoom === null) { fing.set(ev.pointerId, { v: !o, y, l: p }); return put(y, x, !o); }
-    if (fing.size) return; const g = shot(zoom); if (!g) return; const f = { g, t: zoom, p, x: ev.clientX, y0: ev.clientY, i, j: i, off: 0, o }; fing.set(ev.pointerId, f); if (r.l !== undefined && r.l !== dev.glane) dev.pickTo("glane", r.l);
+    if (fing.size) return; const g = shot(zoom); if (!g) return; const f = { g, t: zoom, p, x: ev.clientX, y0: ev.clientY, i, j: i, off: 0, o }; fing.set(ev.pointerId, f); if (r.l !== undefined && r.l !== dev.glane && !tab) dev.pickTo("glane", r.l);
     if (o) { f.l = r.l; f.n = r.note; if (W) { f.w = W; f.i = begin(W, i, r.note); f.off = i - f.i; } f.j = f.i; } else if (r.l !== undefined) put(y, x, true); else { f.n = r.note; f.bad = !note(g, i, r.note, 1); } choose(f.i);
   };
   grid.onpointermove = (ev) => {
@@ -165,17 +169,17 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   };
   let old = [];
   const heads = () => { old.forEach((e) => e.classList.remove("h")); old = []; rows.forEach((r, y) => { const x = dev.head[r.t] - mem.pg * 16; if (x >= 0 && x < 16) { cells[y][x].classList.add("h"); old.push(cells[y][x]); } }); marks(); };
-  const mix = () => { if (key() !== geo) { if (!tab) return draw(); if (tab === 1 && [dev.sel].some((t) => key().split(",")[t * 4 + 1] !== geo.split(",")[t * 4 + 1])) return draw(); geo = key(); } pat?.mix(); latch(); labs.forEach(([r, b, m], i) => { b.setAttribute("aria-pressed", tab < 4 && zoom === i); r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); const er = wipe && !tab; m.classList.toggle("er", er); if (er) { m.textContent = "Effacer"; m.setAttribute("aria-label", `Effacer la piste ${i + 1}`); return; } m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
+  const mix = () => { if (key() !== geo) { if (tab < 2) return draw(); geo = key(); } pat?.mix(); latch(); labs.forEach(([r, b, m], i) => { b.setAttribute("aria-pressed", tab < 4 && zoom === i); r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); const er = wipe && tab < 2; m.classList.toggle("er", er); if (er) { m.textContent = "Effacer"; m.setAttribute("aria-label", `Effacer la piste ${i + 1}`); return; } m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
   // l'arpège tenu par HOLD joue sans rien écrire dans le motif : le dire là où l'on cherche ses notes, et pouvoir l'arrêter
   const held = (t) => dev.t[t].p[P.AMODE] > 0 && dev.t[t].p[P.AHOLD] > 0; let tags = "";
   function latch() {
-    if (tab) return; const vis = [...new Set(rows.map((r) => r.t))].filter(held), txt = vis.map((t) => { const n = len(t); let e = true; for (let i = 0; i < n && e; i++) if (on(dev.steps[t][i])) e = false; return [t, e]; }), k = JSON.stringify([txt, zoom, mem.pg]);
+    if (tab > 1) return; const vis = [...new Set(rows.map((r) => r.t))].filter(held), txt = vis.map((t) => { const n = len(t); let e = true; for (let i = 0; i < n && e; i++) if (on(dev.steps[t][i])) e = false; return [t, e]; }), k = JSON.stringify([txt, zoom, mem.pg]);
     if (k === tags && (!txt.length || grid.querySelector(".arpn"))) return; tags = k; grid.querySelectorAll(".arpn").forEach((e) => e.remove()); head.querySelector(".hold")?.remove();
     txt.forEach(([t, empty]) => { if (!empty) return; const y = rows.findIndex((r) => r.t === t), e = el("div", "arpn", "Arpège en HOLD : il joue sans écrire de pas"); e.style.gridArea = zoom === null ? `${y + 1} / 1 / ${y + 2} / 17` : "4 / 2 / 5 / 18"; grid.append(e); });
     const all = dev.t.map((_, t) => t).filter(held); if (!all.length) return;
     const b = el("button", "hold", "Couper HOLD"); b.onclick = () => { all.forEach((t) => dev.tset(t, P.AHOLD, 0)); tags = ""; latch(); }; head.append(b);
   }
-  const st = ({ detail: { t, i } }) => { if (tab) return; if (roll()) { if (t === zoom) rf ||= requestAnimationFrame(() => { rf = 0; if (roll()) { all(); latch(); } }); return; } if (i >> 4 !== mem.pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
+  const st = ({ detail: { t, i } }) => { if (tab > 1) return; if (roll()) { if (t === zoom) rf ||= requestAnimationFrame(() => { rf = 0; if (roll()) { all(); latch(); } }); return; } if (i >> 4 !== mem.pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
   dev.addEventListener("step", st); dev.addEventListener("head", heads); const gl = () => { pat?.mix(); marks(); }; dev.addEventListener("glane", gl); draw();
-  return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); cancelAnimationFrame(rf); }, mix, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; setTab(i); if (o !== tab) draw(); } };
+  return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); cancelAnimationFrame(rf); }, mix, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; if (o < 2 && i < 2 && i >= 0 && !six) { if (i !== o) front(i, true); return; } setTab(i); if (o !== tab) draw(); } };
 }
