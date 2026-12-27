@@ -409,7 +409,7 @@ export class Device extends EventTarget {
   async tap(b) { await this.contacts(1 << b, 0); await wait(30); await this.contacts(0, 0); await wait(45); }
   // effets sur tout le mix : FX tenu + touches (dans l'ordre d'appui) + les potards. xy : filtre -100..100, crush 0..100 ;
   // thr : envoi écho 0..100 ; dep : intensité 0..100, ou shi : shimmer quand une octave joue (le potard 4 change de rôle)
-  master(w) { if (!this.panel) return; this.mw = w; if (!this.mrun) this.mrun = this.masterPump().catch(() => {}).finally(() => { this.mrun = null; }); }
+  master(w) { if (!this.panel) return; this.mw = w; if (!this.mrun) this.mrun = this.masterPump().catch(() => {}).finally(() => { this.mrun = null; this.me = performance.now(); }); }
   masterWant() {
     const { keys, xy, thr, dep, shi } = this.mw, last = keys.filter((k) => BUF.has(k)).pop(), harm = last === 14 || last === 16;
     return { m: keys.reduce((a, k) => a | 1 << k, 0), on: !!(keys.length || xy || thr), harm, to: [xy?.[0] || 0, xy?.[1] || 0, thr || 0, last === undefined ? 0 : harm ? shi : 100 - dep] };
@@ -454,12 +454,13 @@ export class Device extends EventTarget {
   cast(a) {
     if (a.length === 1) { this.castFails++; this.sure = false; this.follow = false; if (this.castFails <= 3) setTimeout(() => this.wantFollow && this.setFollow(true), 500); return; }
     const ty = u32(a, 6) >>> 24, w = u32(a, 11), s = u32(a, 16) | 0;
-    if (ty === 75) { const r = w & 255; if (r === EN.PRESETS && this.onStep() && !this.nav) this.stepMoved(s); if (this.loc?.page?.fm && !this.nav) { if (r === EN.PRESETS && performance.now() > (this.ours || 0)) this.opSet(this.fop + s); else if (r >= EN.K1) { this.fkt = performance.now(); this.fmLater(); } } if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
+    const fx = this.mrun || this.ms?.down || performance.now() - (this.me || -1e4) < 150;      // les effets de Punch FX passent par le bouton FX : ni page, ni réglage
+    if (ty === 75) { if (fx) return; const r = w & 255; if (r === EN.PRESETS && this.onStep() && !this.nav) this.stepMoved(s); if (this.loc?.page?.fm && !this.nav) { if (r === EN.PRESETS && performance.now() > (this.ours || 0)) this.opSet(this.fop + s); else if (r >= EN.K1) { this.fkt = performance.now(); this.fmLater(); } } if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
     if (ty === 67) return this.check(u32(a, 11));
     if (ty !== 84) return;
     const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
     if (dn) this.dt = now;
-    if (!up || this.nav || this.mrun || this.ms?.down || now - this.dt > 280 || b) return;      // tenu : une couche, pas une page
+    if (!up || this.nav || fx || now - this.dt > 280 || b) return;      // tenu : une couche, pas une page
     const lab = PANEL_BTN.findIndex((m) => up >> m & 1);
     if (lab === B.HOME) { this.loc = { fam: null }; return this.emit("goto", this.loc); }
     const f = Object.keys(FAM).find((k) => FAM[k].btn === lab);

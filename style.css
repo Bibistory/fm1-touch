@@ -233,3 +233,5 @@ header .mi{flex:0 0 46px!important;margin:0!important;padding:0!important;min-he
 .ess .kn4 .lvb::before{opacity:.42}.ess .kn4 small{color:var(--ink)!important}.ess .kn4 .lvb{background:#242424}
 #seq .foot{align-items:stretch}.foot b{align-self:center}#sq button{white-space:normal;line-height:1.05;max-width:104px}#jeu .cols .mix output small{display:none}
 #pg.ess .kn4 .t.lvl>small{color:var(--ink)!important}.ess .kn4 .t>b,.ess .kn4 small{text-shadow:0 0 3px #000,0 0 5px #000}.ess .kn4 .t>b i{text-shadow:none}.ess .kn4 .lvb::after{width:3px;opacity:.65}
+/* le son : tous les types à gauche, d'un coup d'oeil ; à droite les presets du type, qui défilent */
+.sl{grid-template:44px minmax(0,1fr)/204px minmax(0,1fr);gap:6px 10px}.ty{grid-row:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(7,minmax(0,1fr));gap:4px;min-height:0}.ty button{min-height:0;padding:0 4px 0 8px;font-size:17px;display:flex;align-items:center;gap:7px;white-space:nowrap}.ty .ic{width:22px;height:22px;flex:none}.sl .sh b{text-align:left}.sl .sg{position:relative;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:54px;align-content:start}

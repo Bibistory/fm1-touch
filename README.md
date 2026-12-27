@@ -2,7 +2,7 @@
 
 Écran tactile pour le synthé M-VAVE FM-1 sous firmware Skiff 2.7 ou plus. Téléphone en paysage, Chrome sur Android, USB-C.
 
-- **Barre du haut** : Séq, Arp et Mix ; annuler, rétablir, lecture, REC, métronome ; le moteur et le preset de la piste (toucher ouvre la liste) ; puis Punch FX à part.
+- **Barre du haut** : Séq, Arp et Mix ; annuler, rétablir, lecture, REC, métronome ; le moteur et le preset de la piste (toucher ouvre les types à gauche et leurs presets à droite) ; puis Punch FX à part.
 - **Colonnes de gauche, les six pistes puis Home, FX, Scale, Env, LFO, Engine** : au même endroit sur tous les écrans, face aux lignes des pistes, dans l'ordre des boutons du FM-1.
 - **Home** : le récap des six pistes avec volume, muet, solo et Reset (ce qui a changé sur la piste, à enlever un par un, ou d'un coup : le son, tous les réglages, ou tout avec les notes ; une seule annulation ramène tout). Les quatre réglages des potards 1 à 4 sont au-dessus.
 - **Une couleur par potard**, la même sur toutes les pages : 1 violet, 2 rose, 3 jaune, 4 orange (`--k1` à `--k4` dans `style.css`). Les pistes ont des couleurs froides, le bouton d'effacement et REC restent rouges.
@@ -15,7 +15,7 @@
 - **Mix** : les pages du bouton GLO. Mixer (volume, pan, reverb, muet et solo des six pistes), puis Delay avec Reverb, et Chorus avec Global (tempo, swing) : à gauche le dessin de la page que SELECT encadre, à droite les quatre potards.
 - **Annuler / rétablir** : 50 gestes, au doigt comme aux potards, outils, prises et sons chargés compris. Pas les effets tenus, les coupures ni les listes de Song.
 - **REC et métronome** : dans la barre. À l'arrêt, REC lance le décompte de Skiff (une mesure).
-- **Punch FX** : six pistes, trois effets tenus par piste, effets sur tout le mix. Les réglages d'origine reviennent au lâcher.
+- **Punch FX** : six pistes, trois effets tenus par piste, effets sur tout le mix. Les réglages d'origine reviennent au lâcher. Un second appui sur Punch FX revient à la page où est le FM-1.
 - **Démo sans synthé** : le firmware Skiff compilé en WebAssembly (`demo/`).
 
 Pages statiques, sans construction : servir le dossier en HTTPS. `demo/build.sh <clone de skiff>` refait `demo.wasm`.

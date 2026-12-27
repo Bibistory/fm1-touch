@@ -141,8 +141,11 @@ function page(same) {
   homeOff = h.off; mixPaint = () => { h.mix(); $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; }; mixPaint();
 }
 const open = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
+// Punch FX, second appui : l'écran de la page où est vraiment le FM-1 ; à défaut, celui d'avant
+let leaving = false, before = "son";
+function leave() { leaving = true; try { if (dev?.loc) follow(dev.loc); } finally { leaving = false; } if (view === "jeu") mode(before); }
 function follow({ fam: f, page: q }) {
-  if (view === "jeu") return; if (f === "GLO") { const i = FAM.GLO.pages.indexOf(q); if (view !== "mix") mode("mix"); else mixFrame(i); return; }
+  if (view === "jeu" && !leaving) return; if (f === "GLO") { const i = FAM.GLO.pages.indexOf(q); if (view !== "mix") mode("mix"); else mixFrame(i); return; }
   if (f === "SEQ") { const i = FAM.SEQ.pages.indexOf(q); if (view === "seq") return seqUI.show(i); setTab(i); return mode("seq"); } if (f === "ARP") { if (view !== "arp") mode("arp"); else arpFrame(FAM.ARP.pages.indexOf(q)); return; }
   const z = ZONES.findIndex((x) => x[1] === f); if (z < 0) return; zone = z; snd.open = null; if (f) sub[f] = Math.max(0, vis(f, dev.eng).indexOf(q)); if (view === "son") page(true); else mode("son"); }
 function tabs() { recs(); [...$("tr").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === dev.sel); b.classList.toggle("off", dev.mute[i]); const g = dev.t[i].eng; if (b.g !== g) { b.g = g; b.innerHTML = `${icon(g)}<b>${i + 1}</b>`; b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.engines[g]}`); } }); }
@@ -280,14 +283,14 @@ const build = () => {
   dock(); sndSync();
 };
 function mode(v) {
-  offAll(); homeOff(); homeOff = offAll = mixPaint = () => {}; view = v; const son = v === "son";
+  offAll(); homeOff(); homeOff = offAll = mixPaint = () => {}; if (view !== "jeu") before = view; view = v; const son = v === "son";
   for (const [b, k] of [[null, "son"], ["m2", "seq"], ["m4", "arp"], ["m1", "jeu"], ["m3", "mix"]]) { if (b) $(b).setAttribute("aria-pressed", k === v); $(k).hidden = k !== v; } lit(); snd.open = null;
   if (!son) $("vw").hidden = true; $("lq").hidden = v === "arp" || son && zone > 0;
-  if (!dev) return; dev.wantFollow = v !== "jeu"; dev.setFollow(dev.wantFollow); if (v !== "seq") dev.stepsOn = null;
+  if (!dev) return; dev.wantFollow = true; dev.setFollow(true); if (v !== "seq") dev.stepsOn = null;
   build(); tabs(); if (son) open(); if (v === "mix") { if (dev.loc?.fam === "GLO") mixFrame(FAM.GLO.pages.indexOf(dev.loc.page)); dev.go("GLO", FAM.GLO.pages[mixAt]); } if (v === "arp") dev.go("ARP", dev.loc?.fam === "ARP" ? dev.loc.page : FAM.ARP.pages[0]);
   if (v === "jeu" || v === "mix" || v === "arp") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); mixPaint(); })().catch(() => {}); else if (!son) dev.readPerform().catch(() => {});
 }
-$("m1").onclick = () => mode("jeu"); $("m2").onclick = () => mode("seq"); $("m4").onclick = () => mode("arp"); $("m3").onclick = () => mode("mix"); $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
+$("m1").onclick = () => view === "jeu" ? leave() : mode("jeu"); $("m2").onclick = () => mode("seq"); $("m4").onclick = () => mode("arp"); $("m3").onclick = () => mode("mix"); $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
 $("vw").onclick = () => { if (DECK(fam())) { const t = cur().t; flats[t] = !flats[t]; try { localStorage.flats = JSON.stringify(flats); } catch { /* pas de mémoire */ } } page(); };
 KEEP.setAttribute("aria-pressed", false); KEEP.onclick = () => { keep = !keep; KEEP.setAttribute("aria-pressed", keep); if (!keep && view === "jeu") offAll(); };
 $("lq").onclick = () => dev.setLaunch((dev.launch + 1) % 4).catch(() => {}); $("play").onclick = () => dev.transport(dev.playing ? 2 : 1).catch(() => {});
