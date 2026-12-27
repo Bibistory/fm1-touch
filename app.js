@@ -14,7 +14,7 @@ const quant = () => { const b = $("lq"), l = dev.launch; if (b.l === l) return; 
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-const APP = 27; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
+const APP = 28; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
 
 // --- branchement
 async function connect(isDemo) {
@@ -278,8 +278,8 @@ function recs() {
 $("met").onclick = () => dev?.setClick(!dev.click).catch(() => {});
 $("rec").onclick = () => dev?.rec().then((on) => { if (on) say(dev.counting ? `Piste ${dev.sel + 1} : ${4 * dev.cin} temps de décompte, puis joue sur le FM-1.` : `La piste ${dev.sel + 1} enregistre ce que tu joues.`); }, () => {});
 // --- annuler, rétablir
-function undos() { const [a, b] = dev?.hist.can || [false, false]; $("un").disabled = !a; $("re").disabled = !b; }
-for (const [b, d] of [["un", -1], ["re", 1]]) $(b).onclick = () => { dev?.hist.step(d).then((m) => { if (m) say(m); }, () => {}); };
+function undos() { const [a, b] = dev?.hist.can || [false, false]; $("un").disabled = !a && !dev?.arEnd; $("re").disabled = !b; }
+for (const [b, d] of [["un", -1], ["re", 1]]) $(b).onclick = () => { dev?.arEnd?.(true); dev?.hist.step(d).then((m) => { if (m) say(m); }, () => {}); };
 { const dn = new Set(); addEventListener("pointerdown", (e) => { if (!dn.size) dev?.hist.touch(); dn.add(e.pointerId); }, true); for (const n of ["pointerup", "pointercancel"]) addEventListener(n, (e) => dn.delete(e.pointerId), true); addEventListener("keydown", (e) => { if (!e.repeat) dev?.hist.touch(); }, true); }
 function play() { $("play").classList.toggle("on", dev.playing); $("play").textContent = dev.playing ? "■" : "▶"; }
 const build = () => {

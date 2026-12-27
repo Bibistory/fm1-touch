@@ -6,7 +6,7 @@ import { ib, ico } from "./icons.js";
 import { E, F, FAM, P, show } from "./skiff.js";
 const COND = ["Toujours", "Fill", "Sauf fill", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4"], GATES = [32, 64, 95];
 const cl = (v, a, b) => Math.min(b, Math.max(a, v)), RC = { 1: "Rien à faire ici.", 2: "Fait, mais sans son automation.", 3: "Arrête la lecture d'abord.", 4: "La réserve de motifs est pleine.", 5: "Le FM-1 n'a pas pu enregistrer." };
-export const mem = { pg: 0, sel: [0, 0], id: null, kind: 1, gum: false, fk: 0, edit: false, cell: [0, 0], store: false, eu: { h: 4, n: 16, r: 0 } };
+export const mem = { pg: 0, sel: [0, 0], id: null, kind: 1, gum: false, fk: 0, edit: false, cell: [0, 0], store: false, eu: { h: 4, n: 16, r: 0 }, ar: { m: 0, r: 1, o: 1, f: 1 } };
 
 // --- les notes d'un motif, une par une, avec leur durée (les liaisons du FM-1 dépliées)
 export function notesOf(steps, len) {
@@ -38,6 +38,22 @@ export function moveNotes(steps, len, from, f, vals, plus) {
     if (!x.s.hit && ks.every((k) => x.ns.get(k)) && p.length === ks.length) return { ...b, notes: [], time: 1 };
     if (!x.s.hit) b.more[5] = ks.reduce((m, k, j) => m | (x.ns.get(k) ? 1 << j : 0), 0); return { ...b, notes: ks, time: 0 };
   });
+}
+// un motif d'accords écrit en arpège. o : { m : sens, r : pas par note, o : octaves, f : jusqu'à l'accord suivant, sinon le temps qu'il est tenu }
+// Chaque accord repart de sa première note ; force, chance et décalage sont ceux de l'accord
+export function arpeggio(steps, len, o) {
+  const w = notesOf(steps, len), out = steps.slice(0, len), at = []; for (let i = 0; i < len; i++) if (starts(w, i).length) at.push(i);
+  at.forEach((i, c) => {
+    const lim = at[c + 1] ?? len, a = [...w[i].ns.keys()].sort((x, y) => x - y); let end = lim; if (!o.f) { end = i + 1; while (end < lim && w[end].ns.size) end++; }
+    const up = Array.from({ length: o.o }, (_, k) => a.map((n) => n + 12 * k)).flat().filter((n) => n < 128), l = o.m === 1 ? [...up].reverse() : o.m === 2 ? [...up, ...up.slice(1, -1).reverse()] : up; let last = -1;
+    for (let j = i, k = 0; j < end; j++) {
+      const s = steps[i], more = [...s.more]; more[5] = 0;
+      if ((j - i) % o.r) { out[j] = { ...s, notes: [], hit: 0, acc: 0, time: 1, more }; continue; }
+      let n = l[k % l.length]; if (o.m === 3 && l.length > 1) { let q = Math.floor((Math.sin((j + 1) * 78.233) * 43758.5 % 1 + 1) % 1 * l.length); if (l[q] === last) q = (q + 1) % l.length; n = l[q]; } last = n; k++;
+      out[j] = { ...s, notes: [n], hit: 0, acc: 0, time: 0, more };
+    }
+  });
+  return { steps: out, chords: at.filter((i) => w[i].ns.size > 1).length, any: at.length };
 }
 const same = (a, b) => a === b || (a.time === b.time && a.vel === b.vel && a.flags === b.flags && a.hit === b.hit && a.acc === b.acc && (a.time === 1 || a.notes.join() === b.notes.join()) && a.more.join() === b.more.join());
 
@@ -134,9 +150,23 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
       if (D) { const s = el("div", "scp"); press(btn(s, "Tout le kit", () => aim(null)), sc === null); press(btn(s, sc === null ? "Une voix" : lanes[sc], () => sc === null ? aim(dev.glane) : 0), sc !== null); T.append(s); }
       const G = el("div", "tg"), tool = (i, n, k, c = "") => { const b = btn(G, ib(i, n), () => run(async () => { const l = sc ?? undefined; await dev.tool(k, l); if (l !== undefined) dev.glane = l; }), c); b.setAttribute("aria-label", sc === null ? n : `${n} ${lanes[sc]}`); }, eu = (c = "") => btn(G, ib("euclid", "Euclide"), euclid, c); T.append(G);
       if (sc !== null) { tool("fill", "Remplir", 10); tool("dice", "Hasard", 11); tool("rev", "Inverser", 9); eu("w2"); tool("bin", "Vider", 8, "rd"); }
-      else { tool("x2", "Doubler", 12); tool("half", "Moitié", 13); tool("rev", "Inverser", 1); tool("vary", "Varier", 5); tool("dice", "Hasard", 4); if (D) { tool("beat", "Rythme", 6); eu("w2"); } else eu(); tool("bin", "Vider", 0, "rd" + (D ? "" : " w3")); }
+      else { tool("x2", "Doubler", 12); tool("half", "Moitié", 13); tool("rev", "Inverser", 1); tool("vary", "Varier", 5); tool("dice", "Hasard", 4); if (D) { tool("beat", "Rythme", 6); eu("w2"); } else { eu(); btn(G, ib("arp", "Arpège"), arper, "w2"); } tool("bin", "Vider", 0, "rd"); }
       busy();
     };
+    // Arpège : écrit les accords du motif note par note. Chaque choix s'entend tout de suite ; Abandonner rend les accords, annuler aussi
+    let ar = null; const arEnd = (ok) => {
+      const a = ar; if (!a) return; ar = null; dev.arEnd = null; dev.emit("hist"); if (ok) dev.hist.commit("l'arpège", t, a); else a.s.slice(0, a.n).forEach((s, i) => { if (!same(s, S()[i])) dev.putStep(t, i, s, true); }); area.classList.remove("arp"); plain(); paint();
+    };
+    const arper = () => run(async () => {
+      if (dev.eu || ar) return; const b = await dev.before(t); if (dev.sel !== t || !area.isConnected) return; const n = len(), src = b.s.slice(0, n); if (src.some((s) => !s)) return say("Lecture du motif en cours…");
+      const z = arpeggio(src, n, mem.ar); if (!z.any) return say("Le motif est vide : pose d'abord un accord dans Notes."); if (!z.chords) say("Pas d'accord ici, que des notes seules : essaie avec 2 octaves.");
+      ar = { ...b, n }; dev.undoT = null; dev.arEnd = arEnd; dev.emit("hist"); area.classList.add("arp"); T.innerHTML = ""; T.className = "tools ar";
+      const o = mem.ar, bs = [], row = (k, l) => { const e = el("div", "arr"); e.style.setProperty("--n", l.length); l.forEach(([v, h, a]) => { const c = btn(e, h, () => { o[k] = v; go(); }); c.setAttribute("aria-label", a || h); bs.push([c, k, v]); }); T.append(e); };
+      const go = () => { if (!ar) return; bs.forEach(([c, k, v]) => press(c, o[k] === v)); arpeggio(src, n, o).steps.forEach((s, i) => { if (!same(s, S()[i])) dev.putStep(t, i, s, true); }); };
+      row("m", [[0, "Monte"], [1, "Descend"], [2, "Va-vient", "Monte puis descend"], [3, "Hasard"]]); row("r", [[1, "1 pas", "Une note par pas"], [2, "2 pas"], [4, "4 pas"]]); row("o", [[1, "1 oct"], [2, "2 oct"], [3, "3 oct"]]);
+      row("f", [[1, "Enchaîné", "Jusqu'à l'accord suivant"], [0, "Tenu", "Le temps que l'accord est tenu"]]); const A = el("div", "arr ends"); A.style.setProperty("--n", 2); btn(A, "Valider", () => arEnd(true), "ok"); btn(A, "Abandonner", () => arEnd(false)); T.append(A); go();
+    });
+    offs.push(() => { if (ar) { dev.hist.commit("l'arpège", t, ar); ar = null; dev.arEnd = null; } });
     // Euclide : les potards 1 à 3 règlent alors coups, pas et rotation ; le cercle montre la répartition
     const euclid = () => run(async () => {
       const e = mem.eu, lane = D ? sc ?? dev.glane : undefined; e.n = Math.min(e.n, len()); e.h = Math.min(e.h, e.n); e.r %= e.n; if (!await dev.euOpen(lane, [e.h, e.n, e.r])) return;
@@ -159,6 +189,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     }; on("eu", euOn);
     offs.push(() => { if (dev.eu && !dev.eu.hand) dev.euClose(true).catch(() => {}); });
     paint = () => {
+      if (ar && ar.n !== len()) arEnd(true);      // la longueur a changé : on garde ce qui est écrit
       if (n0 !== len()) { n0 = len(); g.style.setProperty("--n", n0); for (let i = 0; i < n0; i++) if (!S()[i]) dev.readStep(t, i).catch(() => {}); }
       let h = ""; for (let i = 0; i < n0; i += 4) h += `<rect class="${i % 16 ? "q" : "m"}" x="${i}" y="0" width="${Math.min(4, n0 - i)}" height="100"/>`;
       if (D) for (let i = 0; i < n0; i++) { const s = S()[i], m = s && s.time !== 2 ? hits(s) : 0; for (let l = 0; l < 8; l++) if (m >> l & 1) h += `<rect class="n${sc === null || sc === l ? "" : " o"}" x="${i + .08}" y="${l * 12.5 + 1.2}" width=".84" height="10"/>`; }
