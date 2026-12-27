@@ -6,7 +6,9 @@
 - **Séq** : Pas (les six pistes, ou les notes de l'une), Notes (hauteur, départ, longueur, force, chance, condition, répétition, décalage), Motif (longueur, division, swing, sens, outils, Euclide), Auto (automation au doigt), Morceau (cases, scènes).
 - **Home > Effets et Accords** : même présentation que l'Arp, avec la barre des pages dans l'ordre de SELECT et un interrupteur par page.
 - **Arp** : les deux pages du FM-1, une ligne chacune sous les quatre potards ; le cadre suit SELECT.
-- **Mix** : volume, pan, reverb, muet et solo des six pistes.
+- **Mix** : les pages du bouton GLO. Mixer (volume, pan, reverb, muet et solo des six pistes), Delay, Reverb, Chorus, Global (tempo, swing).
+- **Annuler / rétablir** : 50 gestes, au doigt comme aux potards, outils et prises compris. Pas les effets tenus, les coupures, les sons chargés ni les listes de Morceau.
+- **REC et métronome** dans Séq. À l'arrêt, REC lance le décompte de Skiff (une mesure).
 - **Jeu** : six pistes, trois effets tenus par piste, effets sur tout le mix. Les réglages d'origine reviennent au lâcher.
 - **Démo sans synthé** : le firmware Skiff compilé en WebAssembly (`demo/`).
 

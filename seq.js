@@ -18,7 +18,14 @@ export const setTab = (i) => { tab = i; };
 export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
   const root = document.getElementById("seq"), drum = (t) => dev.t[t].eng === 10 || dev.t[t].eng === 14, len = (t) => dev.t[t].p[P.SLEN];
   const on = (s) => !!s && s.time !== 2 && (s.time === 1 || s.notes.length > 0 || s.hit > 0);
-  root.innerHTML = ""; const bar = el("div", "bar2"), tb = el("div", "tabs"), head = el("div"), side = el("div", "side"), body = el("div", "body"), foot = el("div", "foot"); let grid = el("div", "grid"), pat = null; head.id = "sq"; bar.append(tb, head); root.append(bar, side, body, foot); foot.hidden = true;
+  root.innerHTML = ""; const bar = el("div", "bar2"), tb = el("div", "tabs"), head = el("div"), side = el("div", "side"), body = el("div", "body"), foot = el("div", "foot"); let grid = el("div", "grid"), pat = null; head.id = "sq"; const rc = el("div", "rc"), met = el("button", "", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.500 3h7l4 18h-15zM6 15h12M12 15l6-10"/></svg>'), rec = el("button", "rec"); met.setAttribute("aria-label", "Métronome"); rc.append(met, rec); bar.append(tb, head, rc);
+  // métronome : à chaque temps tant que ça joue. REC : la piste choisie ; à l'arrêt, le décompte de Skiff d'abord
+  met.onclick = () => dev.setClick(!dev.click).catch(() => {});
+  rec.onclick = () => dev.rec().then((on) => { if (on) say(dev.counting ? `Piste ${dev.sel + 1} : ${4 * dev.cin} temps de décompte, puis joue sur le FM-1.` : `La piste ${dev.sel + 1} enregistre ce que tu joues.`); }, () => {});
+  let ct = 0, c0 = 0; const recs = () => {
+    met.setAttribute("aria-pressed", dev.click === 2); const on = dev.armed >> dev.sel & 1; rec.setAttribute("aria-pressed", !!on); rec.setAttribute("aria-label", `Enregistrer la piste ${dev.sel + 1}`); clearInterval(ct);
+    const w = () => { rec.textContent = dev.counting ? String(Math.max(1, Math.ceil(4 * dev.cin - (performance.now() - c0) * dev.g[0] / 60000))) : `● REC ${dev.sel + 1}`; }; if (dev.counting) { if (!c0) c0 = performance.now(); ct = setInterval(w, 60); } else c0 = 0; w(); };
+  dev.addEventListener("rec", recs); root.append(bar, side, body, foot); foot.hidden = true;
   TABS.forEach((n, i) => { const b = el("button", "", n); b.onclick = () => { tab = i; if (i && i < 4 && zoom !== null && zoom !== dev.sel) return dev.select(zoom).catch(() => {}); draw(); }; tb.append(b); });
   let cells = [], rows = [], geo = "";
   // au contact du doigt, sans attendre qu'il se lève ; le clic ne sert qu'au clavier
@@ -36,7 +43,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
     const i = Math.max(7, all.indexOf(top)); return { all, i, rows: all.slice(i - 7, i + 1).reverse() };
   }
   function draw() {
-    pat?.off(); pat = null; [...tb.children].forEach((b, i) => b.setAttribute("aria-pressed", i === tab)); foot.hidden = true; body.innerHTML = ""; root.classList.toggle("song", tab === 4);
+    pat?.off(); pat = null; [...tb.children].forEach((b, i) => b.setAttribute("aria-pressed", i === tab)); rc.hidden = tab > 2; foot.hidden = true; body.innerHTML = ""; root.classList.toggle("song", tab === 4);
     if (tab) {
       dev.stepsOn = null; cells = []; rows = []; if (tab < 4) zoom = dev.sel; if (tab > 1) dev.go("SEQ", FAM.SEQ.pages[tab]); const area = el("div"); body.append(area);
       pat = buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pick, col, scales: SCALES, lanes: LANES, name, hits, drum }); geo = key(); return mix();
@@ -91,7 +98,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
   grid.onpointerup = grid.onpointercancel = (ev) => fing.delete(ev.pointerId);
   let old = [];
   const heads = () => { old.forEach((e) => e.classList.remove("h")); old = []; rows.forEach((r, y) => { const x = dev.head[r.t] - pg * 16; if (x >= 0 && x < 16) { cells[y][x].classList.add("h"); old.push(cells[y][x]); } }); };
-  const mix = () => { if (key() !== geo) { if (!tab) return draw(); if (tab === 1 && [dev.sel].some((t) => key().split(",")[t * 4 + 1] !== geo.split(",")[t * 4 + 1])) return draw(); geo = key(); } pat?.mix(); latch(); labs.forEach(([r, b, m], i) => { b.setAttribute("aria-pressed", tab < 4 && zoom === i); r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
+  const mix = () => { if (key() !== geo) { if (!tab) return draw(); if (tab === 1 && [dev.sel].some((t) => key().split(",")[t * 4 + 1] !== geo.split(",")[t * 4 + 1])) return draw(); geo = key(); } pat?.mix(); latch(); recs(); labs.forEach(([r, b, m], i) => { b.setAttribute("aria-pressed", tab < 4 && zoom === i); r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
   // l'arpège tenu par HOLD joue sans rien écrire dans le motif : le dire là où l'on cherche ses notes, et pouvoir l'arrêter
   const held = (t) => dev.t[t].p[P.AMODE] > 0 && dev.t[t].p[P.AHOLD] > 0; let tags = "";
   function latch() {
@@ -103,5 +110,5 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
   }
   const st = ({ detail: { t, i } }) => { if (tab || i >> 4 !== pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
   dev.addEventListener("step", st); dev.addEventListener("head", heads); draw();
-  return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); }, mix };
+  return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("rec", recs); clearInterval(ct); dev.removeEventListener("head", heads); }, mix };
 }

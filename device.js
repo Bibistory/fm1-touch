@@ -2,6 +2,7 @@
 // L'état du FM-1 vu par l'app : lecture au branchement, suivi en direct, navigation, effets tenus.
 import { C, Link, ports, rd, str, u32, v14 } from "./midi.js";
 import { F, BLACK, E, EN, EUCLID, FAM, FX, G, P, PANEL_BTN, B, WHITE, detents, engOf, vis } from "./skiff.js";
+import { Hist } from "./hist.js";
 const JOURNAL = "fm1-effets-tenus", SOLO = "fm1-solo";
 const BUF = new Set([0, 2, 4, 6, 11, 12, 14, 16, 21, 23]);      // les effets à mémoire : le dernier appuyé joue
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -57,7 +58,7 @@ export class Device extends EventTarget {
     this.bpmLock = true;
     for (let i = 0; i < 40; i++) {                    // SELECT ne doit pas changer le tempo quand l'app navigue
       const a = await this.link.ask(C.MDESC, [i]).catch(() => null); if (!a || a[1] === 127) break;
-      const v = rd(a, 3), [name] = str(a, 9); if (name === "BPM LOCK") { this.bpmLock = !!v; break; }
+      const v = rd(a, 3), [name] = str(a, 9); if (name === "BPM LOCK") this.bpmLock = !!v; else if (name === "CLICK") this.click = v; else if (name === "COUNT-IN") this.cin = v;
     }
     await this.recover(); await this.readPerform(); await this.poll();
     this.ready = true;
@@ -96,11 +97,16 @@ export class Device extends EventTarget {
     const d = this.dsc(x); if (!d || d.max <= d.min) return;
     v = Math.max(d.min, Math.min(d.max, Math.round(v)));
     if (v === this.val(x)) return;
-    if (x >= G && x < E) { this.g[x - G] = v; this.link.ask(C.SET, [1, x - G, ...v14(v)], { key: "g" + x }).catch(() => {}); }
-    else { this.t[this.sel].p[this.id(x)] = v; const p = this.send(this.sel, this.id(x), v); if (x === P.ITYPE) p.then(() => this.readInsert()).then(() => this.emit("page"), () => {}); }
+    if (x >= G && x < E) { this.hist.add({ id: x - G, from: this.g[x - G], to: v }); this.g[x - G] = v; this.link.ask(C.SET, [1, x - G, ...v14(v)], { key: "g" + x }).catch(() => {}); }
+    else { this.hist.add({ t: this.sel, id: this.id(x), from: this.val(x), to: v }); this.t[this.sel].p[this.id(x)] = v; const p = this.send(this.sel, this.id(x), v); if (x === P.ITYPE) p.then(() => this.readInsert()).then(() => this.emit("page"), () => {}); }
   }
-  tset(t, id, v) { const d = this.desc.get(id); v = Math.max(d.min, Math.min(d.max, Math.round(v))); if (v !== this.t[t].p[id]) { this.t[t].p[id] = v; this.send(t, id, v); } }
-  level(t, v) { v = Math.max(0, Math.min(127, Math.round(v))); if (v !== this.t[t].p[0]) { this.t[t].p[0] = v; this.send(t, 0, v); } }
+  tset(t, id, v) { const d = this.desc.get(id); v = Math.max(d.min, Math.min(d.max, Math.round(v))); if (v !== this.t[t].p[id]) { this.hist.add({ t, id, from: this.t[t].p[id], to: v }); this.t[t].p[id] = v; this.send(t, id, v); } }
+  // une valeur remise par l'historique, sur n'importe quelle piste
+  write(t, id, v) {
+    if (t === undefined) { this.g[id] = v; this.link.ask(C.SET, [1, id, ...v14(v)], { key: "g" + (G + id) }).catch(() => {}); return this.emit("changed", { x: G + id }); }
+    this.t[t].p[id] = v; const p = this.send(t, id, v); if (t !== this.sel) return; this.emit("changed", { x: id >= this.pe ? E + id - this.pe : id }); if (id === P.ITYPE) p.then(() => this.readInsert()).then(() => this.emit("page"), () => {});
+  }
+  level(t, v) { v = Math.max(0, Math.min(127, Math.round(v))); if (v !== this.t[t].p[0]) { this.hist.add({ t, id: 0, from: this.t[t].p[0], to: v }); this.t[t].p[0] = v; this.send(t, 0, v); } }
   async select(t) { await this.link.ask(C.TRACK, [t]); this.sel = t; await this.refresh(); }
   async refresh() { await this.dumpSel(); await this.dumpTrack(this.sel); await this.readEngine(); this.emit("reload"); }
 
@@ -108,7 +114,7 @@ export class Device extends EventTarget {
   push(c, a) {
     if (c === C.CHANGED) {
       const x = a[0] === 1 ? G + a[1] : a[1] + (a[0] === 2 ? 128 : 0), v = rd(a, 2);
-      if (x >= G) this.g[x - G] = v; else if (this.t[this.sel]) { if (this.isHeld(this.sel, x)) return; this.t[this.sel].p[x] = v; if (x === P.MUTE) this.mute[this.sel] = !!v; }
+      if (x >= G) { if (this.ready && this.g[x - G] !== v) this.hist.fromUnit({ id: x - G, from: this.g[x - G], to: v }); this.g[x - G] = v; } else if (this.t[this.sel]) { if (this.isHeld(this.sel, x)) return; if (this.ready && x !== P.MUTE && this.t[this.sel].p[x] !== v) this.hist.fromUnit({ t: this.sel, id: x, from: this.t[this.sel].p[x], to: v }); this.t[this.sel].p[x] = v; if (x === P.MUTE) this.mute[this.sel] = !!v; }
       if (this.ready) { this.emit("changed", { x: x >= this.pe && x < G ? E + x - this.pe : x }); if (x === P.ITYPE) this.readInsert().then(() => this.emit("page"), () => {}); }
     } else if (c === C.TCHANGED) {
       const t = this.t[a[0]]; if (!t) return; t.p[a[1]] = rd(a, 2); if (a[1] === P.MUTE) this.mute[a[0]] = !!rd(a, 2); this.emit("mix");
@@ -118,12 +124,20 @@ export class Device extends EventTarget {
   async poll() {
     if (this.busy) return; this.busy = true;
     try {
-      const a = await this.link.ask(C.TRANSPORT), p = !!a[1]; if (p !== this.playing) { this.playing = p; if (!p) this.stopHead(); this.emit("play"); }
+      const a = await this.link.ask(C.TRANSPORT), p = !!a[1], c = !!a[2], m = a[4] || 0; if (c !== this.counting || m !== this.armed) { this.counting = c; this.armed = m; this.emit("rec"); } if (!this.hist.busy && !this.tooling) await this.hist.record(p || c ? m : 0); if (p !== this.playing) { this.playing = p; if (!p) this.stopHead(); this.emit("play"); }
       this.miss = 0; if (this.staged.some(Boolean)) await this.readPerform();
     } catch (e) { if (!this.link.closed && (this.miss = (this.miss || 0) + 1) >= 3) this.lose(); } finally { this.busy = false; }
   }
   lose() { if (!this.gone) { this.close(); this.emit("lost"); } }
   close() { this.gone = true; clearInterval(this.timer); clearTimeout(this.rl); this.link.close(); }
+  // REC, comme le bouton du FM-1 : arme la piste choisie ; à l'arrêt, le décompte puis la lecture
+  counting = false; armed = 0; click = 0; cin = 0; hist = new Hist(this);
+  menu(id, v) { return this.link.ask(C.MSET, [id, ...v14(v)]).then((a) => rd(a, 2)); }
+  async setClick(on) { this.click = await this.menu(12, on ? 2 : 0); this.emit("rec"); }
+  async rec() {
+    if (!this.playing && !this.counting && !(this.armed >> this.sel & 1)) { if (!this.cin) this.cin = await this.menu(14, 1); this.go(null); for (let i = 0; i < 60 && (this.nav || this.want); i++) await wait(20); }   // (sur NOTES, REC n'écrirait que pas à pas)
+    await this.transport(4); return !!(this.armed >> this.sel & 1);
+  }
   transport(op) { return this.link.ask(C.TRANSPORT, [op]).then(() => wait(60)).then(() => this.poll()); }
 
   // --- pas du séquenceur. Un pas : n, notes, type (0 note, 1 liaison, 2 silence), hit et acc (voies de batterie)
@@ -132,6 +146,7 @@ export class Device extends EventTarget {
   async readStep(t, i) { const id = t * 64 + i, v = this.ver.get(id) || 0, a = await this.link.ask(C.TSTEP, [t, i], { key: "r" + id }); if ((this.ver.get(id) || 0) === v) this.stepGot(t, i, a); }
   putStep(t, i, s) {
     this.undoT = null;                         // défaire un outil effacerait aussi ce geste
+    if (this.steps[t][i]) this.hist.add({ t, s: i, from: this.steps[t][i], to: s });
     const id = t * 64 + i, v = (this.ver.get(id) || 0) + 1, n = s.notes.slice(0, 4); this.ver.set(id, v); s = { ...s, notes: n, k: null }; this.steps[t][i] = s; this.emit("step", { t, i });
     const args = [t, i, n.length, ...[0, 1, 2, 3].map((k) => n[k] || 0), s.time, s.flags, s.vel || 100, s.hit & 127, s.acc & 127, s.hit >> 7 | s.acc >> 7 << 1, ...s.more];
     // (la réponse est l'état réel : une lecture de morceau enchaîné refuse les écritures)
@@ -175,14 +190,16 @@ export class Device extends EventTarget {
     try { while (this.nav || this.mrun) await wait(20); this.nav = true; await this.contacts(1 << B.SEQ, 0); await wait(30); await f((k) => this.contacts(1 << B.SEQ, 1 << k).then(() => wait(35)).then(() => this.contacts(1 << B.SEQ, 0)).then(() => wait(35))); return true; }
     catch (e) { this.nav = false; this.busyTool(false); throw e; }
   }
+  async before(t) { this.busyTool(true); try { return await this.hist.snap(t); } finally { this.busyTool(false); } }       // boutons bloqués dès la photo
   async layerEnd() { await this.contacts(0, 0).catch(() => {}); await wait(300); this.nav = false; if (this.want) this.go(...this.want); try { await this.reread(); } finally { this.busyTool(false); } }
-  async tool(n, lane) { if (!await this.layer(async (key) => { if (lane !== undefined) await key(BLACK[lane]); await key(WHITE[n]); })) return false; this.undoT = this.sel; await this.layerEnd(); return true; }
+  async tool(n, lane) { const t0 = this.sel; if (this.tooling) return false; const b = await this.before(t0); if (!await this.layer(async (key) => { if (lane !== undefined) await key(BLACK[lane]); await key(WHITE[n]); })) return false; this.undoT = this.sel; await this.layerEnd(); this.hist.commit("l'outil", t0, b, true); return true; }
   // SAVE tenu : défait le dernier outil
   async undo() { if (!this.panel || this.tooling) return; this.undoT = null; this.busyTool(true); try { while (this.nav || this.mrun) await wait(20); this.nav = true; await this.contacts(1 << B.SAVE, 0); await wait(750); } finally { await this.layerEnd(); } }
   async reread() { const t = this.sel; await this.dumpTrack(t); this.emit("mix"); for (let i = 0; i < this.t[t].p[P.SLEN] && t === this.sel; i++) await this.readStep(t, i); this.emit("mix"); }
   // Euclide : la couche reste ouverte tant qu'on règle. Tout ramené au plus bas d'abord, l'app sait alors où ils sont
   eu = null;
   async euOpen(lane, v) {
+    if (this.tooling) return false; this.eb = [this.sel, await this.before(this.sel)];
     if (!await this.layer(async (key) => { if (lane !== undefined) await key(BLACK[lane]); await key(WHITE[EUCLID]); await this.enc(EN.K1 + 1, -63); await wait(4); await this.enc(EN.K1, -63); await wait(4); })) return false;
     this.eu = { at: [0, 1, 0], to: v }; this.busyTool(true); this.euPump(); return true;
   }
@@ -198,7 +215,7 @@ export class Device extends EventTarget {
   }
   async euClose(apply) {
     const e = this.eu; if (!e) return; if (apply) while (e.run && !this.gone) await wait(10); this.eu = null; if (apply) this.undoT = this.sel; await e.run;
-    if (!this.gone) { await this.contacts(1 << B.SEQ | 1 << (apply ? B.OCTUP : B.OCTDN), 0); await wait(40); await this.contacts(1 << B.SEQ, 0); await wait(40); await this.layerEnd(); }
+    if (!this.gone) { await this.contacts(1 << B.SEQ | 1 << (apply ? B.OCTUP : B.OCTDN), 0); await wait(40); await this.contacts(1 << B.SEQ, 0); await wait(40); await this.layerEnd(); if (apply) this.hist.commit("Euclide", ...this.eb, true); }
   }
   // --- automation d'une piste. k : 1 verrou (ce pas seulement), 0 automation (tient jusqu'à la suivante)
   motion = []; mv = 0;
@@ -207,9 +224,11 @@ export class Device extends EventTarget {
   motionOp(t, args, key) { this.undoT = null; const v = ++this.mv; return this.link.ask(C.MOTION, [t, ...args], { key }).then((a) => { if (v === this.mv) return this.readMotion(t).then(() => a[1]); return a[1]; }); }
   motionSet(t, s, id, v, k) {
     const m = this.motion[t] ??= { on: true, ev: [] }, e = m.ev.find((e) => e.s === s && e.id === id); if (e ? e.v === v && e.k === k : v === null) return Promise.resolve(0);
+    this.hist.add({ t, m: [s, id], from: e ? { v: e.v, k: e.k } : null, to: v === null ? null : { v, k } });
     if (v === null) m.ev = m.ev.filter((x) => x !== e); else if (e) { e.v = v; e.k = k; } else m.ev.push({ s, id, v, k }); this.emit("motion");
     const at = [s | (id & 128 ? 64 : 0), id & 127]; return this.motionOp(t, v === null ? [4, ...at] : [k ? 5 : 3, ...at, ...v14(v)], `m${t}:${s}:${id}`);
   }
+  motionClear(t) { const m = this.motion[t]; for (const e of m?.ev || []) this.hist.add({ t, m: [e.s, e.id], from: { v: e.v, k: e.k }, to: null }); if (m?.on) this.hist.add({ t, on: 1, from: 1, to: 0 }); return this.motionOp(t, [2]); }
   // --- morceau : la liste de chaque piste (16 cases), et ce que la réserve de motifs contient
   lists = null; pool = [];
   listGot(a) { let i = 3; this.lists = { song: a[2], tr: Array.from({ length: 6 }, () => { const r = { cur: a[i], next: a[i + 1], pid: a[i + 2], ent: [] }; i += 3; for (let e = 0; e < 16; e++, i += 4) r.ent.push({ p: a[i], r: a[i + 1], s0: a[i + 2], s1: a[i + 3] }); return r; }) }; this.emit("lists"); return a[1]; }
@@ -319,7 +338,7 @@ export class Device extends EventTarget {
   cast(a) {
     if (a.length === 1) { this.castFails++; this.follow = false; if (this.castFails <= 3) setTimeout(() => this.wantFollow && this.setFollow(true), 500); return; }
     const ty = u32(a, 6) >>> 24, w = u32(a, 11), s = u32(a, 16) | 0;
-    if (ty === 75) { const r = w & 255; if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
+    if (ty === 75) { const r = w & 255; if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
     if (ty !== 84) return;
     const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
     if (dn) this.dt = now;
@@ -327,7 +346,7 @@ export class Device extends EventTarget {
     const lab = PANEL_BTN.findIndex((m) => up >> m & 1);
     if (lab === B.HOME) { this.loc = { fam: null }; return this.emit("goto", this.loc); }
     const f = Object.keys(FAM).find((k) => FAM[k].btn === lab);
-    if (!f) { if (lab === B.GLO || lab === B.SAVE) this.loc = { fam: "?" }; return; }
+    if (!f) { if (lab === B.SAVE) this.loc = { fam: "?" }; return; }
     const v = vis(f, this.eng); if (!v.length) return;
     const p = this.loc?.fam === f ? v[(v.indexOf(this.loc.page) + 1) % v.length] : this.lastPage?.[f] ?? v[0];
     this.loc = { fam: f, page: p }; (this.lastPage ??= {})[f] = p; if (!p.hid) this.emit("goto", this.loc);

@@ -108,12 +108,12 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
   function motif() {
     const D = drum(t), box = el("div", "tiles"), prev = el("div", "prev"), T = el("div", "tools"); area.append(box, prev, T); let marks = [], n0 = 0, u = null;
     fader(box, 0, P.SLEN); pick(box, P.SDIV, 5); fader(box, 2, P.SSWING); fader(box, 3, P.SGATE); pick(box, P.DIR, 2);
-    const busy = () => { T.classList.toggle("busy", dev.tooling && !dev.eu); if (u) u.disabled = dev.undoT !== t; }, run = async (f) => { if (dev.tooling && !dev.eu) return; if (!dev.panel) return say("Il faut Skiff 2.7 ou plus pour les outils."); try { await f(); } catch { /* câble */ } busy(); };
+    const busy = () => { T.classList.toggle("busy", dev.tooling && !dev.eu); if (u) { const e = dev.hist.past.at(-1); u.disabled = !e?.fw || e.t !== t; } }, run = async (f) => { if (dev.tooling && !dev.eu) return; if (!dev.panel) return say("Il faut Skiff 2.7 ou plus pour les outils."); try { await f(); } catch { /* câble */ } busy(); };
     const lanesRow = () => { if (!D) return; const L = el("div", "lrow"); lanes.forEach((n, l) => { const b = btn(L, n, () => { mem.lane = l; [...L.children].forEach((x, k) => press(x, k === l)); }); press(b, l === mem.lane); }); T.append(L); };
     const plain = () => {
       T.innerHTML = ""; T.className = "tools" + (D ? " dr" : ""); const G = el("div", "tg"); lanesRow(); T.append(G);
       for (const [n, k, w] of TOOLS) if (!w || D) btn(G, n, () => run(() => dev.tool(k, w === "lane" ? mem.lane : undefined)), w === "lane" ? "ln" : "");
-      btn(G, "Euclide…", euclid); u = btn(G, "Annuler", () => run(() => dev.undo()), "un"); busy();
+      btn(G, "Euclide…", euclid); u = btn(G, "Annuler", () => run(() => dev.hist.step(-1)), "un"); busy();
     };
     const euclid = () => run(async () => {
       const e = mem.eu; e.n = Math.min(e.n, len()); e.h = Math.min(e.h, e.n); e.r %= e.n; if (!await dev.euOpen(D ? mem.lane : undefined, [e.h, e.n, e.r])) return;
@@ -125,7 +125,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     paint = () => { if (n0 !== len()) { n0 = len(); prev.innerHTML = ""; marks = Array.from({ length: n0 }, (_, i) => { const m = el("i", i % 16 === 0 ? "b" : ""); prev.append(m); return m; }); for (let i = 0; i < n0; i++) if (!S()[i]) dev.readStep(t, i).catch(() => {}); }
       const ns = S().slice(0, n0).flatMap((s) => s && s.time === 0 ? s.notes : []), lo = Math.min(...ns), hi = Math.max(...ns);
       marks.forEach((m, i) => { const s = S()[i], o = !!s && s.time !== 2 && (s.time === 1 || s.notes.length || s.hit); m.classList.toggle("on", !!o); m.classList.toggle("h", dev.head[t] === i); m.style.setProperty("--h", !o ? 0 : D ? lanes.filter((_, l) => hits(s) >> l & 1).length / 3 : s.time === 1 ? .15 : hi > lo ? .25 + .75 * (s.notes[0] - lo) / (hi - lo) : .6); }); };
-    on("step", soon); on("head", soon); on("tool", busy); plain(); paint(); if (!dev.tooling) dev.reread().catch(() => {});
+    on("step", soon); on("head", soon); on("tool", busy); on("hist", busy); plain(); paint(); if (!dev.tooling) dev.reread().catch(() => {});
   }
 
   // --- Auto : dessiner la valeur d'un réglage, pas par pas
@@ -140,7 +140,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     const draw = () => {
       head.innerHTML = ""; const o = btn(head, "", () => { const m = dev.motion[t]; dev.motionOp(t, [1, +!(m?.on)]).catch(() => {}); }); o.dataset.k = "on";
       const k = btn(head, "", () => { mem.kind ^= 1; paint(); }); k.dataset.k = "kind"; const g = btn(head, "Gomme", () => { mem.gum = !mem.gum; paint(); }); g.dataset.k = "gum";
-      sure(btn(head, "Vider ce réglage", null), () => { for (const e of M().filter((e) => e.id === mem.id)) dev.motionSet(t, e.s, e.id, null); }); sure(btn(head, "Tout vider", null), () => dev.motionOp(t, [2]).catch(() => {})); pages(draw);
+      sure(btn(head, "Vider ce réglage", null), () => { for (const e of M().filter((e) => e.id === mem.id)) dev.motionSet(t, e.s, e.id, null); }); sure(btn(head, "Tout vider", null), () => dev.motionClear(t).catch(() => {})); pages(draw);
       box.innerHTML = ""; bars = Array.from({ length: 16 }, (_, x) => { const b = el("div", "bar" + (x >> 2 & 1 ? " alt" : ""), "<output></output><i></i>"); box.append(b); return b; }); paint();
     };
     let list = "";

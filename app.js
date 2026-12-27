@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { Device } from "./device.js";
-import { E, ENG, F, FAM, FX, MASTER, P, ZONES, engOf, icon, show, shown } from "./skiff.js";
+import { E, ENG, F, FAM, FX, G, MASTER, P, ZONES, engOf, icon, show, shown } from "./skiff.js";
 import { buildDeck } from "./deck.js";
 import { buildSeq, setTab } from "./seq.js";
 const $ = (i) => document.getElementById(i), cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -25,13 +25,13 @@ async function connect(isDemo) {
     dev = await Device.open(access, (v) => { bar.style.transform = `scaleX(${v})`; });
     wanted = !isDemo; window.fm1 = { dev, demo };
     const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail));
-    on("changed", ({ x }) => { arpSeen = [x, performance.now()]; if (view === "arp") arpTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => { if (view === "arp") { arpTurn(); arpKnob(k); } else { if (view === "son") sonTurn(); hot([k]); } });
-    on("page", () => { if (view === "son") page(); }); on("reload", () => { build(); tabs(); }); on("goto", follow); on("lost", lost);
+    on("changed", ({ x }) => { arpSeen = [x, performance.now()]; if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => { if (view === "arp") { arpTurn(); arpKnob(k); } else if (view === "mix") { mixTurn(); mixKnob(k); } else { if (view === "son") sonTurn(); hot([k]); } });
+    on("hist", undos); on("page", () => { if (view === "son") page(); }); on("reload", () => { build(); tabs(); }); on("goto", follow); on("lost", lost);
     $("hi").hidden = true; $("st").textContent = `Skiff ${dev.version.replace(/^\D+/, "")}`; $("st").classList.toggle("demo", !!demo);
     if (dev.recovered) say("Effets ou solo restés en place au dernier branchement : réglages d'origine remis.");
     else if (!dev.panel) say("Skiff 2.7 ou plus est nécessaire pour changer la page du FM-1 et pour les effets sur tout le mix.");
     else if (!dev.bpmLock) say("Active BPM LOCK dans le menu du FM-1 pour que ses pages suivent le téléphone.");
-    play(); mode(view); wake();
+    play(); undos(); mode(view); wake();
   } catch (e) { console.error(e); dev = null; if (isDemo) { demo?.stop(); demo = access = null; } $("msg").textContent = e.user ? e.message : `Connexion interrompue (${e.message}). Rebranche le câble et réessaie.`; $("msg").classList.add("err"); }
   finally { busy = false; $("bar").style.visibility = "hidden"; }
 }
@@ -107,7 +107,7 @@ function times(p, x, names, cols) {
 }
 // un niveau : on glisse sur la barre, ou on touche une valeur. marks : [libellé, valeur] ; par défaut les quarts
 function level(p, x, marks, name) {
-  const d = dev.dsc(x), z = d.min < 0 ? -d.min / (d.max - d.min) : 0, e = el("div", "t lvl", `<b>${name || d.label}</b><small></small><div class="lvb"></div>`), bar = e.lastChild; marks ??= [25, 50, 75, 100].map((q) => [String(q), Math.round(q / 100 * d.max)]);
+  const d = dev.dsc(x), z = d.min < 0 ? -d.min / (d.max - d.min) : 0, e = el("div", "t lvl", `<b>${name || d.label}</b><small></small><div class="lvb"></div>`), bar = e.lastChild; marks ??= d.fmt !== F.PCT ? [] : [25, 50, 75, 100].map((q) => [String(q), d.max === 100 ? q : Math.min(d.max, Math.round(q / 100 * 127))]).map(([n, v]) => [n === "100" && d.max === 120 ? "Max" : n, v]);
   e.style.setProperty("--m", marks.length || 1); if (!marks.length) e.classList.add("solo");
   const bs = marks.map(([n, v]) => { const b = el("button", "", n); b.onclick = () => { dev.set(x, v); paint.get(x)(); }; e.append(b); return [b, v]; });
   paint.set(x, () => { const n = norm(x); bar.style.setProperty("--v", n); bar.style.setProperty("--a", Math.min(n, z)); bar.style.setProperty("--b", Math.max(n, z)); e.querySelector("small").textContent = show(dev.dsc(x), dev.val(x)).join(" ").trim(); bs.forEach(([b, w]) => b.setAttribute("aria-pressed", dev.val(x) === w)); }); paint.get(x)();
@@ -146,7 +146,7 @@ function page(same) {
 }
 const open = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
 function follow({ fam: f, page: q }) {
-  if (view !== "son" && view !== "seq" && view !== "arp") return;
+  if (view === "jeu") return; if (f === "GLO") { const i = FAM.GLO.pages.indexOf(q); if (view !== "mix") mode("mix"); else mixFrame(i); return; }
   if (f === "SEQ") { setTab(FAM.SEQ.pages.indexOf(q)); return mode("seq"); } if (f === "ARP") { if (view !== "arp") mode("arp"); else arpFrame(FAM.ARP.pages.indexOf(q)); return; }
   const z = ZONES.findIndex((x) => x[1] === f); if (z < 0) return; zone = z; if (f) sub[f] = Math.max(0, shown(f, dev.eng).indexOf(q)); if (view === "son") page(true); else mode("son"); }
 function tabs() { [...$("tr").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === dev.sel); b.classList.toggle("off", dev.mute[i]); const g = dev.t[i].eng; if (b.g !== g) { b.g = g; b.innerHTML = `${icon(g)}<b>${i + 1}</b>`; b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.engines[g]}`); } }); }
@@ -199,21 +199,44 @@ function buildJeu() {
   offAll = () => offs.forEach((f) => f()); mixPaint();
 }
 // --- Mix : par piste, volume, pan, reverb, muet, solo
+// Le bouton GLO du FM-1 : le mixeur, puis delay, reverb, chorus et tempo, communs à tout le morceau, deux pages à la fois
+let mixAt = 0, mixFrame = () => {}, mixKnob = () => {};
+const mixTurn = () => { if (!arpSeen || dev.loc?.fam !== "GLO" || performance.now() - arpSeen[1] > 150) return; const i = dev.turned("GLO", arpSeen[0]); if (i >= 0 && i !== mixAt) mixFrame(i); };
 function buildMix() {
-  const M = $("mix"), pt = []; M.innerHTML = "";
+  const R = $("mix"), pgs = FAM.GLO.pages, B = el("div", "tabs"), M = el("div", mixAt ? "arps" : "strips"); R.innerHTML = ""; R.append(B, M); paint = new Map(); mixKnob = () => {};
+  const go = (i) => { mixFrame(i); dev.go("GLO", pgs[i]); };
+  pgs.forEach((q, i) => { const b = el("button", "", q.t); b.onclick = () => go(i); B.append(b); });
+  const tabsOn = () => [...B.children].forEach((b, i) => b.setAttribute("aria-pressed", i === mixAt)), first = mixAt ? mixAt - (mixAt + 1) % 2 : 0; tabsOn(); $("lq").hidden = mixAt > 0;
+  if (!mixAt) { mixFrame = (i) => { if (i !== mixAt) { mixAt = i; buildMix(); } }; return strips(M); }
+  R.style.setProperty("--c", "#f6f4ec"); const kh = el("div", "khead", [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")); M.append(kh);
+  const rows = [first, first + 1].map((i) => {
+    const p = el("section", "apg"); p.setAttribute("aria-label", `Page ${pgs[i].t} du FM-1`); M.append(p);
+    pgs[i].ids.forEach((x) => {
+      if (x === null || dead(x)) p.append(el("div", "t off")); else if (x === G + 4) times(p, x, ["1/4", "1/8D", "1/8", "8T", "1/16", "16T"], 3); else if (x === G) level(p, x, [90, 120, 140, 170].map((n) => [String(n), n])); else if (cont(x)) level(p, x); else pick(p, x, 3);
+      p.lastChild.dataset.k = x;
+    });
+    p.addEventListener("pointerdown", () => { if (i !== mixAt) go(i); }, true); return p;
+  });
+  mixFrame = (i) => { if (!i || i < first || i > first + 1) { mixAt = i; return buildMix(); } mixAt = i; tabsOn(); rows.forEach((p, k) => p.classList.toggle("act", first + k === i)); };
+  mixKnob = (k) => { for (const e of [rows[mixAt - first].children[k], kh.children[k]]) { e.classList.add("hot"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("hot"), 700); } };
+  mixFrame(mixAt); mixPaint = () => paint.forEach((f) => f());
+}
+function strips(M) {
+  const pt = [];
   dev.t.forEach((t, i) => {
     const c = el("div", "strip"); c.style.setProperty("--c", COL[i]);
     const bar = (cls, id, name, vert, f) => {
       const e = el("div", "t " + cls, `<b>${name}</b><output></output>`), d = dev.dsc(id), n = d.max - d.min;
       const sh = () => { const v = dev.t[i].p[id], [a, u] = id === P.PAN && !v ? ["C", ""] : show(d, v); e.style.setProperty("--v", (v - d.min) / n); e.lastChild.textContent = a; if (u) e.lastChild.append(el("small", "", u)); };
       const go = (v) => { dev.tset(i, id, f ? f(v) : v); sh(); };
-      drag(e, () => dev.t[i].p[id], (s, dx, dy) => go(s + (vert ? dy : dx) * n * 1.1)); keys(e, (x, y) => go(dev.t[i].p[id] + x + y)); c.append(e); pt.push(sh);
+      drag(e, () => dev.t[i].p[id], (s, dx, dy) => go(s + (vert ? dy : dx) * n * 1.1), { up: (m, x) => { if (vert && !m && !x && i !== dev.sel) dev.select(i).catch(() => {}); } }); keys(e, (x, y) => go(dev.t[i].p[id] + x + y)); c.append(e); pt.push(sh);
     };
     bar("f", P.LEVEL, `T${i + 1} ${dev.engines[t.eng]}`, true); bar("fx pan", P.PAN, "Pan", false, (v) => Math.abs(v) < 5 ? 0 : v); bar("fx", P.REV, "Reverb", false);
     const w = el("div", "two"), m = el("button", "", "Muet"), s = el("button", "", "Solo"); m.onclick = () => dev.toggle(i).catch(() => {}); s.onclick = () => dev.solo(i).catch(() => {}); w.append(m, s); c.append(w); M.append(c);
     pt.push(() => { const so = dev.solos.has(i); c.classList.toggle("off", dev.mute[i]); m.classList.toggle("wait", !!dev.staged[i]); m.setAttribute("aria-pressed", dev.mute[i] && !dev.solos.size); s.setAttribute("aria-pressed", so); });
   });
-  mixPaint = () => { pt.forEach((f) => f()); $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; }; mixPaint();
+  const S = [...M.querySelectorAll(".strip")]; mixKnob = (k) => { const e = S[dev.sel].children[k]; e.classList.add("hot"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("hot"), 700); };
+  mixPaint = () => { pt.forEach((f) => f()); S.forEach((c, i) => c.classList.toggle("sel", i === dev.sel)); $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; }; mixPaint();
 }
 // --- Arp : en haut les quatre potards, dessous une ligne par page du FM-1, huit cases égales. Le cadre : la page que les potards contrôlent
 const lastArp = {}; let arpFrame = () => {}, arpKnob = () => {}, arpAt = 0, arpSeen = null;
@@ -239,6 +262,10 @@ function buildArp() {
   { const f = paint.get(P.AMODE); paint.set(P.AMODE, () => { f(); lb(); }); }
   mixPaint = () => { lb(); paint.forEach((f) => f()); }; mixPaint();
 }
+// --- annuler, rétablir
+function undos() { const [a, b] = dev?.hist.can || [false, false]; $("un").disabled = !a; $("re").disabled = !b; }
+for (const [b, d] of [["un", -1], ["re", 1]]) $(b).onclick = () => { dev?.hist.step(d).then((m) => { if (m) say(m); }, () => {}); };
+{ const dn = new Set(); addEventListener("pointerdown", (e) => { if (!dn.size) dev?.hist.touch(); dn.add(e.pointerId); }, true); for (const n of ["pointerup", "pointercancel"]) addEventListener(n, (e) => dn.delete(e.pointerId), true); addEventListener("keydown", (e) => { if (!e.repeat) dev?.hist.touch(); }, true); }
 function play() { $("play").classList.toggle("on", dev.playing); $("play").textContent = dev.playing ? "■" : "▶"; }
 const build = () => {
   if (view === "jeu") buildJeu(); else if (view === "son") page(); else if (view === "mix") buildMix(); else if (view === "arp") buildArp();
@@ -248,8 +275,8 @@ function mode(v) {
   offAll(); offAll = mixPaint = () => {}; view = v; const son = v === "son";
   for (const [b, k] of [["m0", "son"], ["m2", "seq"], ["m4", "arp"], ["m1", "jeu"], ["m3", "mix"]]) { $(b).setAttribute("aria-pressed", k === v); $(k).hidden = k !== v; }
   $("tr").hidden = !son; if (!son) $("vw").hidden = true; $("keep").hidden = v !== "jeu"; $("lq").hidden = v === "arp" || son && zone > 0;
-  if (!dev) return; dev.wantFollow = son || v === "seq" || v === "arp"; dev.setFollow(dev.wantFollow); if (v !== "seq") dev.stepsOn = null;
-  build(); tabs(); if (son) open(); if (v === "arp") dev.go("ARP", dev.loc?.fam === "ARP" ? dev.loc.page : FAM.ARP.pages[0]);
+  if (!dev) return; dev.wantFollow = v !== "jeu"; dev.setFollow(dev.wantFollow); if (v !== "seq") dev.stepsOn = null;
+  build(); tabs(); if (son) open(); if (v === "mix") { if (dev.loc?.fam === "GLO") mixFrame(FAM.GLO.pages.indexOf(dev.loc.page)); dev.go("GLO", FAM.GLO.pages[mixAt]); } if (v === "arp") dev.go("ARP", dev.loc?.fam === "ARP" ? dev.loc.page : FAM.ARP.pages[0]);
   if (v === "jeu" || v === "mix" || v === "arp") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); mixPaint(); })().catch(() => {}); else if (!son) dev.readPerform().catch(() => {});
 }
 $("m0").onclick = () => mode("son"); $("m1").onclick = () => mode("jeu"); $("m2").onclick = () => mode("seq"); $("m4").onclick = () => mode("arp"); $("m3").onclick = () => mode("mix"); $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);

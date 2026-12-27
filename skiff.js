@@ -40,10 +40,11 @@ export const FAM = {
     { t: "Voix", ids: [37, 38, 41, 42], on: mel }, { t: "Voix 2", ids: [43, 44, 120, null], on: mel }] },
   ARP: { btn: B.ARP, pages: [{ t: "Arp", ids: [17, 18, 19, 20] }, { t: "Arp 2", ids: [21, 22, 23, 24] }] },
   SEQ: { btn: B.SEQ, pages: [{ t: "Pas" }, { t: "Notes" }, { t: "Motif", ids: [29, 30, 31, 32, 91] }, { t: "Auto" }, { t: "Morceau" }] },
+  GLO: { btn: B.GLO, pages: [{ t: "Mixer", ids: [0, 39, 36, 40] }, { t: "Delay", ids: [G + 4, G + 5, G + 6, G + 7] }, { t: "Reverb", ids: [G + 24, G + 8, G + 9, null] }, { t: "Chorus", ids: [G + 10, G + 11, G + 25, G + 26] }, { t: "Global", ids: [G, G + 1, null, null] }] },
 };
-// nom court, bouton du FM-1, dessin
-export const ZONES = [["Essentiel", null, "M5 3v8M5 16v5M12 3v3M12 11v10M19 3v11M19 19v2M2.500 13.500h5M9.500 8.500h5M16.500 16.500h5"], ["Moteur", "EDIT", "M2 12h3l2.500-7 4 14 4-14 2.500 7h4"], ["Env.", "ENV", "M2 20 7 4l4 7h6l5 9"],
-  ["LFO", "LFO", "M2 12c3-11 7-11 10 0s7 11 10 0"], ["Effets", "FX", "M3 20V5M8.500 20V9M14 20v-7M19.500 20v-3"], ["Accords", "SCL", "M4 19h16M4 12h16M4 5h16"]];
+// nom court, bouton du FM-1, dessin ; dans l'ordre des boutons de la machine
+export const ZONES = [["Essentiel", null, "M5 3v8M5 16v5M12 3v3M12 11v10M19 3v11M19 19v2M2.500 13.500h5M9.500 8.500h5M16.500 16.500h5"], ["Effets", "FX", "M3 20V5M8.500 20V9M14 20v-7M19.500 20v-3"], ["Accords", "SCL", "M4 19h16M4 12h16M4 5h16"],
+  ["Env.", "ENV", "M2 20 7 4l4 7h6l5 9"], ["LFO", "LFO", "M2 12c3-11 7-11 10 0s7 11 10 0"], ["Moteur", "EDIT", "M2 12h3l2.500-7 4 14 4-14 2.500 7h4"]];
 export const vis = (fam, e) => FAM[fam].pages.filter((p) => !p.on || p.on(e));
 export const shown = (fam, e) => vis(fam, e).filter((p) => !p.hid);
 // crans de SELECT depuis la première page de la famille
