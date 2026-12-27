@@ -91,8 +91,17 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
   grid.onpointerup = grid.onpointercancel = (ev) => fing.delete(ev.pointerId);
   let old = [];
   const heads = () => { old.forEach((e) => e.classList.remove("h")); old = []; rows.forEach((r, y) => { const x = dev.head[r.t] - pg * 16; if (x >= 0 && x < 16) { cells[y][x].classList.add("h"); old.push(cells[y][x]); } }); };
-  const mix = () => { if (key() !== geo) { if (!tab) return draw(); if (tab === 1 && [dev.sel].some((t) => key().split(",")[t * 4 + 1] !== geo.split(",")[t * 4 + 1])) return draw(); geo = key(); } pat?.mix(); labs.forEach(([r, b, m], i) => { b.setAttribute("aria-pressed", tab < 4 && zoom === i); r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
-  const st = ({ detail: { t, i } }) => { if (tab || i >> 4 !== pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); };
+  const mix = () => { if (key() !== geo) { if (!tab) return draw(); if (tab === 1 && [dev.sel].some((t) => key().split(",")[t * 4 + 1] !== geo.split(",")[t * 4 + 1])) return draw(); geo = key(); } pat?.mix(); latch(); labs.forEach(([r, b, m], i) => { b.setAttribute("aria-pressed", tab < 4 && zoom === i); r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
+  // l'arpège tenu par HOLD joue sans rien écrire dans le motif : le dire là où l'on cherche ses notes, et pouvoir l'arrêter
+  const held = (t) => dev.t[t].p[P.AMODE] > 0 && dev.t[t].p[P.AHOLD] > 0; let tags = "";
+  function latch() {
+    if (tab) return; const vis = [...new Set(rows.map((r) => r.t))].filter(held), txt = vis.map((t) => { const n = len(t); let e = true; for (let i = 0; i < n && e; i++) if (on(dev.steps[t][i])) e = false; return [t, e]; }), k = JSON.stringify([txt, zoom, pg]);
+    if (k === tags && (!txt.length || grid.querySelector(".arpn"))) return; tags = k; grid.querySelectorAll(".arpn").forEach((e) => e.remove()); head.querySelector(".hold")?.remove();
+    txt.forEach(([t, empty]) => { if (!empty) return; const y = rows.findIndex((r) => r.t === t), e = el("div", "arpn", "Arpège en HOLD : il joue sans écrire de pas"); e.style.gridArea = zoom === null ? `${y + 1} / 1 / ${y + 2} / 17` : "4 / 2 / 5 / 18"; grid.append(e); });
+    const all = dev.t.map((_, t) => t).filter(held); if (!all.length) return;
+    const b = el("button", "hold", "Couper HOLD"); b.onclick = () => { all.forEach((t) => dev.tset(t, P.AHOLD, 0)); tags = ""; latch(); }; head.append(b);
+  }
+  const st = ({ detail: { t, i } }) => { if (tab || i >> 4 !== pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
   dev.addEventListener("step", st); dev.addEventListener("head", heads); draw();
   return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); }, mix };
 }

@@ -129,3 +129,5 @@ nav button:disabled{opacity:.3}
 .dk .now:has(em) output{font-size:22px!important}.dk .now:has(em){gap:3px}.dk .now .kb{height:18px}.dk .only .now .bars{height:100%}
 /* Delay : les chiffres sur la ligne des titres, le dessin prend toute la case */
 .dk .apg .xy:has(.echo) output{font-size:18px;top:7px;left:104px}.dk .apg .xy:has(.echo) output.y{left:auto;right:74px}.dk .apg .xy:has(.echo) output small{font-size:.85em}.dk .apg .xy:has(.echo) .all{left:auto;right:12px}
+/* Séq : piste vide mais arpège tenu */
+#seq .grid{position:relative}.arpn{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;font-size:17px;font-weight:600;color:var(--ink);background:#0b0d0ccc;border-radius:6px}#sq .hold{background:var(--ink);color:var(--bg);white-space:nowrap}

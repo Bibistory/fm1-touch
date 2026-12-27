@@ -139,11 +139,13 @@ export class Device extends EventTarget {
   }
   // tant que l'écran Séq est ouvert : relire en tournant, le FM-1 ne signale que les pas de la piste choisie
   async watchSteps(range, first = 0) {
+    // une réponse perdue ne doit pas vider l'écran : on relit au tour suivant ; seul le câble débranché arrête la boucle
+    const lostOne = (e) => { if (this.gone || this.link.closed) throw e; };
     const run = !!this.stepsOn; this.stepsOn = { range, first }; if (run) return;       // (la boucle repart sur la nouvelle page)
     try {
       for (let r = 0; this.stepsOn && !this.gone; r++) {
-        const now = this.stepsOn, [a, b] = now.range; await this.dumpTrack(r % 6); this.emit("mix");
-        for (let k = 0; k < 6 && this.stepsOn === now; k++) { const t = (now.first + k) % 6; for (let i = a; i < b && this.stepsOn === now; i++) { const had = this.steps[t][i]; await this.readStep(t, i); if (had) await wait(12); } }
+        const now = this.stepsOn, [a, b] = now.range; await this.dumpTrack(r % 6).catch(lostOne); this.emit("mix");
+        for (let k = 0; k < 6 && this.stepsOn === now; k++) { const t = (now.first + k) % 6; for (let i = a; i < b && this.stepsOn === now; i++) { const had = this.steps[t][i]; await this.readStep(t, i).catch(lostOne); if (had) await wait(12); } }
       }
     } catch { /* câble : poll s'en charge */ } finally { this.stepsOn = null; }
   }
