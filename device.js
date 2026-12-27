@@ -199,16 +199,17 @@ export class Device extends EventTarget {
     this.link.ask(C.TSTEP, args, { key: "s" + id }).then((a) => { if (this.ver.get(id) === v) this.stepGot(t, i, a); }, () => { if (!this.gone) this.readStep(t, i).catch(() => {}); });
   }
   // tant que l'écran Séq est ouvert : relire en tournant, le FM-1 ne signale que les pas de la piste choisie
+  // range : les pas affichés, ou null pour tout le motif de chaque piste
   async watchSteps(range, first = 0) {
     // une réponse perdue ne doit pas vider l'écran : on relit au tour suivant ; seul le câble débranché arrête la boucle
     const lostOne = (e) => { if (this.gone || this.link.closed) throw e; };
-    const run = !!this.stepsOn; this.stepsOn = { range, first }; if (run) return;       // (la boucle repart sur la nouvelle page)
+    this.stepsOn = { range, first }; if (this.reading) return; this.reading = true;       // (la boucle repart sur la nouvelle page)
     try {
       for (let r = 0; this.stepsOn && !this.gone; r++) {
-        const now = this.stepsOn, [a, b] = now.range; await this.dumpTrack(r % 6).catch(lostOne); this.emit("mix");
-        for (let k = 0; k < 6 && this.stepsOn === now; k++) { const t = (now.first + k) % 6; for (let i = a; i < b && this.stepsOn === now; i++) { const had = this.steps[t][i]; await this.readStep(t, i).catch(lostOne); if (had) await wait(12); } }
+        const now = this.stepsOn; await this.dumpTrack(r % 6).catch(lostOne); this.emit("mix");
+        for (let k = 0; k < 6 && this.stepsOn === now; k++) { const t = (now.first + k) % 6, [a, b] = now.range || [0, this.t[t].p[P.SLEN]]; for (let i = a; i < b && this.stepsOn === now; i++) { const had = this.steps[t][i]; await this.readStep(t, i).catch(lostOne); if (had) await wait(12); } }
       }
-    } catch { /* câble : poll s'en charge */ } finally { this.stepsOn = null; }
+    } catch { /* câble : poll s'en charge */ } finally { this.reading = false; this.stepsOn = null; }
   }
   // tête de lecture, d'après l'horloge MIDI du FM-1 (24 par temps ; FA : départ, son premier top est le pas 1)
   clock(b) {

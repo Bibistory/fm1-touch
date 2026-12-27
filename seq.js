@@ -11,7 +11,7 @@ const lane = (n) => { const i = LNOTE.indexOf(n); return i >= 0 ? i : n === 35 ?
 const hits = (s) => s.time ? 0 : s.notes.reduce((m, n) => m | 1 << lane(n), s.hit), name = (n) => NAMES[n % 12] + (Math.floor(n / 12) - 1);
 const REST = { notes: [], time: 2, flags: 0, vel: 100, hit: 0, acc: 0, more: [100, 1, 0, 0, 32, 0] };
 const TABS = ["Pas", "Notes", "Motif", "Auto", "Morceau"];
-let tab = 0, pg = 0, zoom = null, top = null; const gone = new Map(), lastLane = {};
+let wipe = false, tab = 0, pg = 0, zoom = null, top = null; const gone = new Map(), lastLane = {};
 
 export const setTab = (i) => { tab = i; };
 
@@ -33,7 +33,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
   const labs = dev.t.map((t, i) => {
     const r = el("div", "lab"); r.style.setProperty("--c", col[i]); const b = el("button", "", `${icon(t.eng)}<b>${i + 1}</b>`), m = el("button", "mu"); b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.engines[t.eng]}`);
     press(b, () => { if (tab) { if (tab < 4 && dev.sel !== i) dev.select(i).catch(() => {}); return; } zoom = zoom === i ? null : i; top = null; if (zoom !== null && dev.sel !== i) dev.select(i).catch(() => {}); draw(); });
-    press(m, () => dev.toggle(i).catch(() => {})); r.append(b, m); side.append(r); return [r, b, m];
+    press(m, () => wipe && !tab ? erase([i]) : dev.toggle(i).catch(() => {})); r.append(b, m); side.append(r); return [r, b, m];
   });
   // les lignes d'une piste mélodique : sa gamme, plus les notes déjà posées hors gamme
   function noteRows(t) {
@@ -41,6 +41,16 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
     for (let n = 12; n < 120; n++) if (used.has(n) || sc.includes((n - p[P.ROOT] + 144) % 12)) all.push(n);
     if (top === null || !all.includes(top)) { const u = [...used].sort((a, b) => a - b), mid = top ?? (u.length ? u[u.length >> 1] : 60 + p[P.ROOT]); const i = all.findIndex((n) => n >= mid); top = all[Math.max(0, Math.min(all.length - 1, i + (top === null ? 4 : 0)))]; }
     const i = Math.max(7, all.indexOf(top)); return { all, i, rows: all.slice(i - 7, i + 1).reverse() };
+  }
+  // effacer : une voix (r), une piste ou toutes. Un seul geste dans l'historique, la flèche annuler ramène tout
+  async function erase(ts, r) {
+    try { for (const t of ts) for (let i = 0; i < len(t); i++) if (!dev.steps[t][i]) await dev.readStep(t, i); } catch { return say("Lecture des pas interrompue : rien n'a été effacé."); }
+    let n = 0; for (const t of ts) for (let i = 0; i < len(t); i++) {
+      const s = dev.steps[t][i]; if (!on(s)) continue; if (!r) { n++; dev.putStep(t, i, REST); continue; }
+      if (s.time || !(r.l !== undefined ? hits(s) >> r.l & 1 : s.notes.includes(r.note))) continue; const b = { ...s, notes: s.notes.filter((k) => r.l !== undefined ? lane(k) !== r.l : k !== r.note), more: [...s.more] };
+      if (r.l !== undefined) { b.hit &= ~(1 << r.l); b.acc &= b.hit; } else if (b.more.length > 5) b.more[5] = 0; n++; dev.putStep(t, i, b.notes.length || b.hit ? b : REST);
+    }
+    const w = r ? `${r.l !== undefined ? LANES[r.l] : name(r.note)}, piste ${r.t + 1}` : ts.length > 1 ? "Toutes les pistes" : `Piste ${ts[0] + 1}`; say(n ? `${w} : effacé. La flèche annuler le ramène.` : `${w} : déjà vide.`);
   }
   function draw() {
     pat?.off(); pat = null; [...tb.children].forEach((b, i) => b.setAttribute("aria-pressed", i === tab)); rc.hidden = tab > 2; foot.hidden = true; body.innerHTML = ""; root.classList.toggle("song", tab === 4);
@@ -54,10 +64,11 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
     if (zoom !== null) btn("Toutes", () => { zoom = null; draw(); });
     if (n > 1) for (let i = 0; i < n; i++) btn(`${i * 16 + 1}`, () => { pg = i; draw(); }, i === pg).setAttribute("aria-label", `Pas ${i * 16 + 1} à ${i * 16 + 16}`);
     if (zoom !== null && !drum(zoom)) for (const [h, d, a] of [["▲", 1, "Notes plus aiguës"], ["▼", -1, "Notes plus graves"]]) btn(h, () => { const { all, i } = noteRows(zoom); top = all[Math.max(7, Math.min(all.length - 1, i + d * 4))]; draw(); }).setAttribute("aria-label", a);
+    if (wipe) btn("Tout effacer", () => erase([0, 1, 2, 3, 4, 5])).className = "er"; btn(wipe ? "Fini" : "Effacer", () => { wipe = !wipe; draw(); }, wipe);
     rows = zoom === null ? dev.t.map((_, t) => ({ t })) : drum(zoom) ? LANES.map((_, l) => ({ t: zoom, l })) : noteRows(zoom).rows.map((note) => ({ t: zoom, note }));
     grid.className = "grid" + (zoom === null ? "" : " zoom"); grid.style.gridTemplateRows = `repeat(${rows.length},minmax(0,1fr))`; grid.innerHTML = ""; cells = [];
     rows.forEach((r, y) => {
-      if (zoom !== null) { const e = el("div", "nm", r.l !== undefined ? LANES[r.l] : name(r.note)); e.style.setProperty("--c", col[r.t]); grid.append(e); }
+      if (zoom !== null) { const e = el("div", "nm", r.l !== undefined ? LANES[r.l] : name(r.note)); e.style.setProperty("--c", col[r.t]); if (wipe) { e.classList.add("er"); e.setAttribute("role", "button"); e.setAttribute("aria-label", `Effacer ${e.textContent}`); e.textContent = "✕ " + e.textContent; e.onpointerdown = (ev) => { ev.stopPropagation(); erase([r.t], r); }; } grid.append(e); }
       cells.push(Array.from({ length: 16 }, (_, x) => { const e = el("button", "c" + (x >> 2 & 1 ? " alt" : "")); e.dataset.x = x; e.dataset.y = y; e.style.setProperty("--c", col[r.t]); e.onclick = (ev) => { if (!ev.detail) put(y, x, !lit(y, x)); }; grid.append(e); return e; }));
     });
     geo = key(); rows.forEach((_, y) => { for (let x = 0; x < 16; x++) paint(y, x); }); heads(); mix();
@@ -98,7 +109,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
   grid.onpointerup = grid.onpointercancel = (ev) => fing.delete(ev.pointerId);
   let old = [];
   const heads = () => { old.forEach((e) => e.classList.remove("h")); old = []; rows.forEach((r, y) => { const x = dev.head[r.t] - pg * 16; if (x >= 0 && x < 16) { cells[y][x].classList.add("h"); old.push(cells[y][x]); } }); };
-  const mix = () => { if (key() !== geo) { if (!tab) return draw(); if (tab === 1 && [dev.sel].some((t) => key().split(",")[t * 4 + 1] !== geo.split(",")[t * 4 + 1])) return draw(); geo = key(); } pat?.mix(); latch(); recs(); labs.forEach(([r, b, m], i) => { b.setAttribute("aria-pressed", tab < 4 && zoom === i); r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
+  const mix = () => { if (key() !== geo) { if (!tab) return draw(); if (tab === 1 && [dev.sel].some((t) => key().split(",")[t * 4 + 1] !== geo.split(",")[t * 4 + 1])) return draw(); geo = key(); } pat?.mix(); latch(); recs(); labs.forEach(([r, b, m], i) => { b.setAttribute("aria-pressed", tab < 4 && zoom === i); r.classList.toggle("off", dev.mute[i]); r.classList.toggle("wait", !!dev.staged[i]); const er = wipe && !tab; m.classList.toggle("er", er); if (er) { m.textContent = "Effacer"; m.setAttribute("aria-label", `Effacer la piste ${i + 1}`); return; } m.textContent = dev.staged[i] ? "…" : dev.mute[i] ? "Muet" : "Joue"; m.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "joue"}`); }); launch(); };
   // l'arpège tenu par HOLD joue sans rien écrire dans le motif : le dire là où l'on cherche ses notes, et pouvoir l'arrêter
   const held = (t) => dev.t[t].p[P.AMODE] > 0 && dev.t[t].p[P.AHOLD] > 0; let tags = "";
   function latch() {

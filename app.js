@@ -2,6 +2,7 @@
 import { Device } from "./device.js";
 import { E, ENG, F, FAM, FX, G, MASTER, P, ZONES, engOf, icon, show, shown } from "./skiff.js";
 import { buildDeck } from "./deck.js";
+import { buildHome } from "./home.js";
 import { buildSound } from "./sound.js";
 import { buildSeq, setTab } from "./seq.js";
 const $ = (i) => document.getElementById(i), cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -121,12 +122,12 @@ const PADS = ["Mix", "Delay", "Reverb", "Insert", "Env", "Env 2"]; let flats = {
 const vw = () => { const d = DECK(fam()), t = d && cur().t; $("vw").hidden = view !== "son" || d && !PADS.includes(t); $("vw").textContent = (d ? flats[t] : flat) ? "Pads" : "Curseurs"; };
 let deck = null;                             // l'écran à deux lignes affiché : { key, frame }
 const DECK = (f) => f === "FX" || f === "SCL" || f === "ENV" || f === "LFO";
-const snd = { open: null }; let sndSync = () => {};             // la liste des sons ouverte dans Main
+const snd = { open: null }; let sndSync = () => {}, homeOff = () => {};             // la liste des sons ouverte dans Main
 const lit = () => $("m0").setAttribute("aria-pressed", view === "son" && !zone);       // Home n'est allumé que sur Main
 const fam = () => ZONES[zone][1], pages = () => shown(fam(), dev.eng), cur = () => pages()[Math.min(sub[fam()] || 0, pages().length - 1)];
 function page(same) {
   if (same && deck && DECK(fam()) && deck.key === fam() && deck.frame(cur())) return vw();
-  deck = null; sndSync = () => {}; if (zone) snd.open = null;
+  deck = null; homeOff(); homeOff = sndSync = () => {}; if (zone) snd.open = null;
   const p = $("pg"), z = ZONES[zone]; paint = new Map(); $("son").style.setProperty("--c", COL[dev.sel]); p.innerHTML = '<div id="tabs"></div>';
   [...$("nav").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === zone); b.disabled = !!ZONES[i][1] && !shown(ZONES[i][1], dev.eng).length; });
   p.classList.toggle("ess", !z[1]); $("lq").hidden = !!z[1]; mixPaint = () => {}; lit();
@@ -134,17 +135,16 @@ function page(same) {
   const dk = DECK(z[1]); p.classList.toggle("dk", dk); $("son").classList.toggle("dk", dk);
   if (dk) { const f = z[1]; deck = { key: f, frame: buildDeck(p, { dev, el, drag, keys, pad, pick, long, times, level, env, paint, norm, put, cont, say, flat: (t) => flats[t], pages: pages(), cur: cur(), open: (q) => { sub[f] = pages().indexOf(q); page(true); open(); } }) }; return vw(); }
   vw();
-  let ids = dev.eng.home, pads = [0];
+  let ids, pads;
   if (z[1]) {
     const c = cur(), l = pages(); ids = c.ids; pads = c.pad || [];
     if (l.length > 1) l.forEach((q, i) => { const b = el("button", ""); b.textContent = q.t; b.setAttribute("aria-pressed", q === c); b.onclick = () => { sub[fam()] = i; page(); open(); }; $("tabs").append(b); });
-  } else sndSync = buildSound(p, { dev, el, say, S: snd });
+  } else {
+    $("vw").hidden = true; sndSync = buildSound(p, { dev, el, say, S: snd }); const h = buildHome(p, { dev, el, COL, drag, keys, level, pick, paint, cont, dead });
+    homeOff = h.off; mixPaint = () => { h.mix(); $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; }; return mixPaint();
+  }
   if (pads) for (let i = 0; i < 4; i++) if (!flat && pads.includes(i) && cont(ids[i]) && cont(ids[i + 1])) { pad(p, i, ids[i], ids[i + 1]); i++; } else fader(p, i, ids[i]);
   for (let i = 1; i < 5; i++) p.append(el("div", "k", `Potard ${i}`));
-  if (z[1]) return;
-  const V = el("div", "vol"), m = el("button", "", "Muet"), so = el("button", "", "Solo"), i = dev.sel; fader(V, -1, P.LEVEL); V.firstChild.firstChild.textContent = "VOLUME"; V.append(m, so); p.append(V);
-  m.onclick = () => dev.toggle(i).catch(() => {}); so.onclick = () => dev.solo(i).catch(() => {});
-  mixPaint = () => { paint.get(P.LEVEL)?.(); m.classList.toggle("wait", !!dev.staged[i]); m.setAttribute("aria-pressed", dev.mute[i] && !dev.solos.size); so.setAttribute("aria-pressed", dev.solos.has(i)); $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; }; mixPaint();
 }
 const open = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
 function follow({ fam: f, page: q }) {
@@ -274,7 +274,7 @@ const build = () => {
   else { offAll(); paint = new Map(); const q = buildSeq(dev, { col: COL, el, say, drag, fader, pick, launch: () => { $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; } }); offAll = q.off; mixPaint = () => { paint.forEach((f) => f()); q.mix(); }; }
 };
 function mode(v) {
-  offAll(); offAll = mixPaint = () => {}; view = v; const son = v === "son";
+  offAll(); homeOff(); homeOff = offAll = mixPaint = () => {}; view = v; const son = v === "son";
   for (const [b, k] of [["m0", "son"], ["m2", "seq"], ["m4", "arp"], ["m1", "jeu"], ["m3", "mix"]]) { $(b).setAttribute("aria-pressed", k === v); $(k).hidden = k !== v; } lit(); if (!son) snd.open = null;
   $("tr").hidden = !son; if (!son) $("vw").hidden = true; $("keep").hidden = v !== "jeu"; $("lq").hidden = v === "arp" || son && zone > 0;
   if (!dev) return; dev.wantFollow = v !== "jeu"; dev.setFollow(dev.wantFollow); if (v !== "seq") dev.stepsOn = null;
