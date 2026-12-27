@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { Device } from "./device.js";
-import { E, ENG, F, FAM, FX, G, MASTER, P, ZONES, engOf, icon, show, shown } from "./skiff.js";
+import { COL, E, F, FAM, FX, G, MASTER, P, ZONES, engOf, icon, show, vis } from "./skiff.js";
 import { buildDeck } from "./deck.js";
 import { buildHome } from "./home.js";
 import { buildSound } from "./sound.js";
 import { buildSeq, setTab } from "./seq.js";
 const $ = (i) => document.getElementById(i), cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const COL = ["#ff5a36", "#22c3b4", "#ffbf00", "#9580ff", "#ff6fae", "#a3e635"], LAUNCH = ["boucle", "mesure", "temps", "direct"];
-let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, flat = false, keep = false, busy = false, wanted = false, lock = null;
+const LAUNCH = ["boucle", "mesure", "temps", "direct"];
+let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
 let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
@@ -27,7 +27,7 @@ async function connect(isDemo) {
     dev = await Device.open(access, (v) => { bar.style.transform = `scaleX(${v})`; });
     wanted = !isDemo; window.fm1 = { dev, demo };
     const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail));
-    on("changed", ({ x }) => { arpSeen = [x, performance.now()]; if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => { if (view === "arp") { arpTurn(); arpKnob(k); } else if (view === "mix") { mixTurn(); mixKnob(k); } else { if (view === "son") sonTurn(); hot([k]); } });
+    on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); }); let usr = false; on("changed", ({ x }) => { if (x === E && usr !== !!dev.eng.usr) { usr = !usr; if (view === "son") page(true); } arpSeen = [x, performance.now()]; if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => { if (view === "arp") { arpTurn(); arpKnob(k); } else if (view === "mix") { mixTurn(); mixKnob(k); } else { if (view === "son") sonTurn(); hot([k]); } });
     on("hist", undos); on("sound", () => sndSync()); on("page", () => { if (view === "son") page(); }); on("reload", () => { build(); tabs(); }); on("goto", follow); on("lost", lost);
     $("hi").hidden = true; $("st").textContent = `Skiff ${dev.version.replace(/^\D+/, "")}`; $("st").classList.toggle("demo", !!demo);
     if (dev.recovered) say("Effets ou solo restés en place au dernier branchement : réglages d'origine remis.");
@@ -52,7 +52,7 @@ function drag(e, get, set, opt = {}) {
     e.addEventListener("pointermove", mv); e.addEventListener("pointerup", up); e.addEventListener("pointercancel", up);
   });
 }
-const hot = (a) => a.forEach((i) => { for (const k of [document.querySelectorAll(".k")[i], document.querySelectorAll("#pg .khead span")[i], [...document.querySelectorAll("#pg .apg.act [data-k]")].find((e) => (e.dataset.k || "").split(" ").includes(String(i)))]) if (k) { k.classList.add("on"); clearTimeout(k.t); k.t = setTimeout(() => k.classList.remove("on"), 500); } });
+const hot = (a) => a.forEach((i) => { for (const k of [document.querySelectorAll("main:not([hidden]) .khead span")[i], [...document.querySelectorAll("main:not([hidden]) .apg.act [data-k]")].find((e) => (e.dataset.k || "").split(" ").includes(String(i)))]) if (k) { k.classList.add("on"); clearTimeout(k.t); k.t = setTimeout(() => k.classList.remove("on"), 500); } });
 function keys(e, step) { e.tabIndex = 0; e.addEventListener("keydown", (ev) => { const d = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] }[ev.key]; if (d) { ev.preventDefault(); step(...d); } }); }
 const norm = (x) => { const d = dev.dsc(x); return (dev.val(x) - d.min) / (d.max - d.min); };
 const put = (x, n) => { const d = dev.dsc(x); dev.set(x, d.min + cl(n) * (d.max - d.min)); paint.get(x)?.(); };
@@ -77,7 +77,7 @@ function pad(p, i, a, b) {
   drag(e, () => [norm(a), norm(b)], (s, dx, dy) => { put(a, s[0] + dx * 1.1); put(b, s[1] + dy * 1.1); hot([i, i + 1]); }); keys(e, (x, y) => { put(a, norm(a) + x / 127); put(b, norm(b) + y / 127); hot([i, i + 1]); }); p.append(e);
 }
 function env(p, ids) {
-  const e = el("div", "t env", '<svg preserveAspectRatio="none" viewBox="0 0 400 100"><path fill="var(--c)" opacity=".45"/><path fill="none" stroke="var(--c)" stroke-width="4" vector-effect="non-scaling-stroke"/></svg>' + ids.map((x, i) => `<b style="left:calc(${i * 25}% + 12px)">${dev.dsc(x).label} ${i === 2 ? "↕" : "↔"}</b><output style="left:calc(${i * 25}% + 12px)"></output>`).join(""));
+  const e = el("div", "t env", '<svg preserveAspectRatio="none" viewBox="0 0 400 100"><path fill="url(#kg)" opacity=".45"/><path fill="none" stroke="url(#kg)" stroke-width="4" vector-effect="non-scaling-stroke"/></svg>' + ids.map((x, i) => `<b style="left:calc(${i * 25}% + 12px)">${dev.dsc(x).label} ${i === 2 ? "↕" : "↔"}</b><output style="left:calc(${i * 25}% + 12px)"></output>`).join(""));
   const P = e.querySelectorAll("path"), o = e.querySelectorAll("output");
   const sh = () => { const [a, d, s, r] = ids.map(norm), y = 100 - s * 58, A = 5 + a * 90, D = A + 5 + d * (190 - A), c = `M0 100L${A} 42Q${A + (D - A) * .25} ${y} ${D} ${y}L300 ${y}Q${300 + r * 25} 100 ${305 + r * 95} 100`; P[0].setAttribute("d", c + "Z"); P[1].setAttribute("d", c); ids.forEach((x, i) => text(o[i], x)); };
   ids.forEach((x) => paint.set(x, sh)); sh(); let q = 0;
@@ -87,18 +87,18 @@ function env(p, ids) {
 // une liste de choix, tous visibles
 function pick(p, x, cols, names, cls = "") {
   const d = dev.dsc(x), n = d.names.length ? d.names : Array.from({ length: d.max - d.min + 1 }, (_, k) => String(d.min + k)), e = el("div", "t pick " + cls, `<b>${d.label}</b>`); e.style.setProperty("--n", cols);
-  n.forEach((v, k) => { const b = el("button", ""); b.textContent = names?.[k] ?? v; b.onclick = () => { dev.set(x, d.min + k); paint.get(x)?.(); }; e.append(b); });
+  n.forEach((v, k) => { const b = el("button", ""); b.textContent = names?.[k] ?? v; if (n.length > 1 && b.textContent.length > 7) b.classList.add("lg"); b.onclick = () => { dev.set(x, d.min + k); paint.get(x)?.(); }; e.append(b); });
   paint.set(x, () => e.querySelectorAll("button").forEach((b, k) => b.setAttribute("aria-pressed", d.min + k === dev.val(x)))); paint.get(x)(); p.append(e); return e;
 }
 
 // longue liste : le choix en grand, deux flèches, et « Liste » ouvre tous les choix par-dessus `box`
 // o : names (libellés), pic (dessin de la valeur), only (le dessin seul), tag (texte du coin), dress (habille la liste)
 function long(p, x, cols, box, o = {}) {
-  const d = dev.dsc(x), e = el("div", "t step" + (o.only ? " only" : ""), `<b>${d.label}</b><small></small><div class="now"><output></output><span></span></div><button aria-label="${d.label} précédent">◀</button><button>Liste</button><button aria-label="${d.label} suivant">▶</button>`), [dn, li, up] = e.querySelectorAll("button");
-  const own = () => { const v = dev.val(x); text(e.querySelector("output"), x); if (o.pic) e.querySelector("span").innerHTML = o.pic(); e.querySelector("small").textContent = o.tag?.() ?? `${v - d.min + 1} / ${d.max - d.min + 1}`; dn.disabled = v <= d.min; up.disabled = v >= d.max; };
+  const d = dev.dsc(x), e = el("div", "t step" + (o.only ? " only" : ""), `<b>${o.label || d.label}</b><small></small><div class="now"><output></output><span></span></div><button aria-label="${d.label} précédent">◀</button><button>Liste</button><button aria-label="${d.label} suivant">▶</button>`), [dn, li, up] = e.querySelectorAll("button");
+  const own = () => { const v = dev.val(x); text(e.querySelector("output"), x); if (o.names) e.querySelector("output").textContent = o.names[v - d.min]; if (o.pic) e.querySelector("span").innerHTML = o.pic(); e.querySelector("small").textContent = o.tag?.() ?? `${v - d.min + 1} / ${d.max - d.min + 1}`; dn.disabled = v <= d.min; up.disabled = v >= d.max; };
   own.own = own; paint.set(x, own); own(); p.append(e); e.own = own;
   const go = (k) => { dev.set(x, cl(dev.val(x) + k, d.min, d.max)); paint.get(x)(); }; dn.onclick = () => go(-1); up.onclick = () => go(1);
-  li.onclick = () => { const base = paint.get(x), v = el("div", "over"), l = pick(v, x, cols, o.names), ls = paint.get(x); o.dress?.(l); paint.set(x, () => { base(); ls(); }); l.addEventListener("click", (ev) => { if (!ev.target.closest("button")) return; paint.set(x, base); base(); v.remove(); }); box.append(v); };
+  li.onclick = () => { const base = paint.get(x), v = el("div", "over"), l = (v.style.setProperty("--c", getComputedStyle(e).getPropertyValue("--c")), pick(v, x, cols, o.names)), ls = paint.get(x); o.dress?.(l); paint.set(x, () => { base(); ls(); }); l.addEventListener("click", (ev) => { if (!ev.target.closest("button")) return; paint.set(x, base); base(); v.remove(); }); box.append(v); };
   return own;
 }
 // les durées utiles, dans l'ordre du potard (binaire et ternaire mêlés, de la plus lente à la plus rapide) ; les autres restent au potard et s'affichent en haut
@@ -116,41 +116,33 @@ function level(p, x, marks, name) {
   drag(bar, () => norm(x), (s, dx) => put(x, s + dx)); bar.setAttribute("aria-label", name || d.label); keys(bar, (a, b) => put(x, norm(x) + (a + b) / (d.max - d.min))); p.append(e);
 }
 
+let seqUI = null;
 // --- Son
 // pads ou curseurs, au choix page par page (gardé d'une fois sur l'autre)
 const PADS = ["Mix", "Delay", "Reverb", "Insert", "Env", "Env 2"]; let flats = {}; try { flats = JSON.parse(localStorage.flats || "{}"); } catch { /* rien de gardé */ }
-const vw = () => { const d = DECK(fam()), t = d && cur().t; $("vw").hidden = view !== "son" || d && !PADS.includes(t); $("vw").textContent = (d ? flats[t] : flat) ? "Pads" : "Curseurs"; };
+const vw = () => { const d = DECK(fam()), t = d && cur().t; $("vw").hidden = view !== "son" || !d || !PADS.includes(t); $("vw").textContent = flats[t] ? "Pads" : "Curseurs"; };
 let deck = null;                             // l'écran à deux lignes affiché : { key, frame }
-const DECK = (f) => f === "FX" || f === "SCL" || f === "ENV" || f === "LFO";
+const DECK = (f) => !!f;
 const snd = { open: null }; let sndSync = () => {}, homeOff = () => {};             // la liste des sons ouverte dans Main
 const lit = () => $("m0").setAttribute("aria-pressed", view === "son" && !zone);       // Home n'est allumé que sur Main
-const fam = () => ZONES[zone][1], pages = () => shown(fam(), dev.eng), cur = () => pages()[Math.min(sub[fam()] || 0, pages().length - 1)];
+const fam = () => ZONES[zone][1], pages = () => vis(fam(), dev.eng), cur = () => pages()[Math.min(sub[fam()] || 0, pages().length - 1)];
 function page(same) {
   if (same && deck && DECK(fam()) && deck.key === fam() && deck.frame(cur())) return vw();
   deck = null; homeOff(); homeOff = sndSync = () => {}; if (zone) snd.open = null;
   const p = $("pg"), z = ZONES[zone]; paint = new Map(); $("son").style.setProperty("--c", COL[dev.sel]); p.innerHTML = '<div id="tabs"></div>';
-  [...$("nav").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === zone); b.disabled = !!ZONES[i][1] && !shown(ZONES[i][1], dev.eng).length; });
+  [...$("nav").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === zone); b.disabled = !!ZONES[i][1] && !vis(ZONES[i][1], dev.eng).length; });
   p.classList.toggle("ess", !z[1]); $("lq").hidden = !!z[1]; mixPaint = () => {}; lit();
   if (z[1] && !pages().length) { zone = 0; return page(); }
   const dk = DECK(z[1]); p.classList.toggle("dk", dk); $("son").classList.toggle("dk", dk);
-  if (dk) { const f = z[1]; deck = { key: f, frame: buildDeck(p, { dev, el, drag, keys, pad, pick, long, times, level, env, paint, norm, put, cont, say, flat: (t) => flats[t], pages: pages(), cur: cur(), open: (q) => { sub[f] = pages().indexOf(q); page(true); open(); } }) }; return vw(); }
-  vw();
-  let ids, pads;
-  if (z[1]) {
-    const c = cur(), l = pages(); ids = c.ids; pads = c.pad || [];
-    if (l.length > 1) l.forEach((q, i) => { const b = el("button", ""); b.textContent = q.t; b.setAttribute("aria-pressed", q === c); b.onclick = () => { sub[fam()] = i; page(); open(); }; $("tabs").append(b); });
-  } else {
-    $("vw").hidden = true; sndSync = buildSound(p, { dev, el, say, S: snd }); const h = buildHome(p, { dev, el, COL, drag, keys, level, pick, paint, cont, dead });
-    homeOff = h.off; mixPaint = () => { h.mix(); $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; }; return mixPaint();
-  }
-  if (pads) for (let i = 0; i < 4; i++) if (!flat && pads.includes(i) && cont(ids[i]) && cont(ids[i + 1])) { pad(p, i, ids[i], ids[i + 1]); i++; } else fader(p, i, ids[i]);
-  for (let i = 1; i < 5; i++) p.append(el("div", "k", `Potard ${i}`));
+  if (dk) { const f = z[1]; deck = { key: f, frame: buildDeck(p, { dev, el, drag, keys, pad, pick, long, times, level, env, paint, norm, put, cont, dead, say, flat: (t) => flats[t], pages: pages(), cur: cur(), open: (q) => { sub[f] = pages().indexOf(q); page(true); open(); } }) }; return vw(); }
+  $("vw").hidden = true; sndSync = buildSound(p, { dev, el, say, S: snd }); const h = buildHome(p, { dev, el, COL, drag, keys, level, pick, paint, cont, dead });
+  homeOff = h.off; mixPaint = () => { h.mix(); $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; }; mixPaint();
 }
 const open = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
 function follow({ fam: f, page: q }) {
   if (view === "jeu") return; if (f === "GLO") { const i = FAM.GLO.pages.indexOf(q); if (view !== "mix") mode("mix"); else mixFrame(i); return; }
-  if (f === "SEQ") { setTab(FAM.SEQ.pages.indexOf(q)); return mode("seq"); } if (f === "ARP") { if (view !== "arp") mode("arp"); else arpFrame(FAM.ARP.pages.indexOf(q)); return; }
-  const z = ZONES.findIndex((x) => x[1] === f); if (z < 0) return; zone = z; snd.open = null; if (f) sub[f] = Math.max(0, shown(f, dev.eng).indexOf(q)); if (view === "son") page(true); else mode("son"); }
+  if (f === "SEQ") { const i = FAM.SEQ.pages.indexOf(q); if (view === "seq") return seqUI.show(i); setTab(i); return mode("seq"); } if (f === "ARP") { if (view !== "arp") mode("arp"); else arpFrame(FAM.ARP.pages.indexOf(q)); return; }
+  const z = ZONES.findIndex((x) => x[1] === f); if (z < 0) return; zone = z; snd.open = null; if (f) sub[f] = Math.max(0, vis(f, dev.eng).indexOf(q)); if (view === "son") page(true); else mode("son"); }
 function tabs() { [...$("tr").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === dev.sel); b.classList.toggle("off", dev.mute[i]); const g = dev.t[i].eng; if (b.g !== g) { b.g = g; b.innerHTML = `${icon(g)}<b>${i + 1}</b>`; b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.engines[g]}`); } }); }
 $("nav").innerHTML = ZONES.map((z) => `<button><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${z[2]}"/></svg>${z[0]}</button>`).join(""); [...$("nav").children].forEach((b, i) => { b.onclick = () => { zone = i; snd.open = null; page(); open(); }; });
 $("tr").innerHTML = COL.map((c, i) => `<button style="--c:${c}" aria-label="Piste ${i + 1}"></button>`).join(""); [...$("tr").children].forEach((b, i) => { b.onclick = () => dev.select(i).then(tabs).catch(() => {}); });
@@ -182,8 +174,8 @@ function buildJeu() {
   const px = () => { const [a, b] = xy || [0, 0]; x.style.setProperty("--x", .5 + a / 200); x.style.setProperty("--y", b / 100); x.classList.toggle("on", !!xy); xo[0].textContent = a ? (a < 0 ? "Bas " : "Haut ") + Math.abs(a) : "Off"; xo[1].textContent = b || "Off"; }; px();
   drag(x, () => xy || [0, 0], (s, dx, dy) => { xy = [Math.round(cl(s[0] + dx * 230, -100, 100)), Math.round(cl(s[1] + dy * 130, 0, 100))]; if (Math.abs(xy[0]) < 4) xy[0] = 0; px(); go(); }, { up: () => { if (!keep) { xy = null; px(); go(); } } });
   const R = el("div", "two"); M.append(R);
-  const T = el("div", "t fx", "<b>Envoi écho</b>"); offs.push(hold(T, (v) => { thr = Math.round(v * 100); go(); }, () => { thr = 0; go(); })); R.append(T);
-  const I = el("div", "t fx amt", "<b></b><output></output>"), harm = () => { const l = [...mk].filter((k) => k !== 7 && k !== 9 && k !== 18 && k !== 19).pop(); return l === 14 || l === 16; };
+  const T = el("div", "t fx kn3", "<b>Envoi écho</b>"); offs.push(hold(T, (v) => { thr = Math.round(v * 100); go(); }, () => { thr = 0; go(); })); R.append(T);
+  const I = el("div", "t fx amt kn4c", "<b></b><output></output>"), harm = () => { const l = [...mk].filter((k) => k !== 7 && k !== 9 && k !== 18 && k !== 19).pop(); return l === 14 || l === 16; };
   const pi = () => { const k = harm() ? "shi" : "dep"; I.firstChild.textContent = k === "shi" ? "Shimmer" : "Intensité"; I.lastChild.textContent = live[k]; I.style.setProperty("--v", live[k] / 100); }; pi();
   drag(I, () => live[harm() ? "shi" : "dep"], (s, dx) => { live[harm() ? "shi" : "dep"] = Math.round(cl(s + dx * 110, 0, 100)); pi(); go(); }); R.append(I);
   // un doigt posé joue l'effet ; en glissant, il passe d'un bouton à l'autre
@@ -215,7 +207,7 @@ function buildMix() {
     const p = el("section", "apg"); p.setAttribute("aria-label", `Page ${pgs[i].t} du FM-1`); M.append(p);
     pgs[i].ids.forEach((x) => {
       if (x === null || dead(x)) p.append(el("div", "t off")); else if (x === G + 4) times(p, x, ["1/4", "1/8D", "1/8", "8T", "1/16", "16T"], 3); else if (x === G) level(p, x, [90, 120, 140, 170].map((n) => [String(n), n])); else if (cont(x)) level(p, x); else pick(p, x, 3);
-      p.lastChild.dataset.k = x;
+      p.lastChild.dataset.k = pgs[i].ids.indexOf(x);
     });
     p.addEventListener("pointerdown", () => { if (i !== mixAt) go(i); }, true); return p;
   });
@@ -255,7 +247,7 @@ function buildArp() {
   const go = (i) => { if (dev.panel && dev.bpmLock) arpFrame(i); dev.go("ARP", pgs[i]); };
   const P2 = pgs.map((q, i) => {
     const p = el("section", "apg"); p.setAttribute("aria-label", `Page ${i + 1} du FM-1`); box.append(p);
-    q.ids.forEach((x, k) => { if (x === P.AMODE) long(p, x, 5, box); else if (x === P.ARATE) times(p, x, ["1/4", "1/8", "8T", "1/16", "16T", "1/32"], 3); else if (x === P.AOCT) pick(p, x, 2); else if (cont(x)) level(p, x); else fader(p, k, x); });
+    q.ids.forEach((x, k) => { if (x === P.AMODE) long(p, x, 5, box); else if (x === P.ARATE) times(p, x, ["1/4", "1/8", "8T", "1/16", "16T", "1/32"], 3); else if (x === P.AOCT) pick(p, x, 2); else if (cont(x)) level(p, x); else fader(p, k, x); p.lastChild.dataset.k = k; });
     p.addEventListener("pointerdown", () => go(i), true); return p;                      // la page du FM-1 suit la case touchée
   });
   arpFrame = (i) => { arpAt = i; if (i) box.querySelector(".over")?.remove(); P2.forEach((p, k) => p.classList.toggle("act", k === i)); };
@@ -271,7 +263,7 @@ for (const [b, d] of [["un", -1], ["re", 1]]) $(b).onclick = () => { dev?.hist.s
 function play() { $("play").classList.toggle("on", dev.playing); $("play").textContent = dev.playing ? "■" : "▶"; }
 const build = () => {
   if (view === "jeu") buildJeu(); else if (view === "son") page(); else if (view === "mix") buildMix(); else if (view === "arp") buildArp();
-  else { offAll(); paint = new Map(); const q = buildSeq(dev, { col: COL, el, say, drag, fader, pick, launch: () => { $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; } }); offAll = q.off; mixPaint = () => { paint.forEach((f) => f()); q.mix(); }; }
+  else { offAll(); paint = new Map(); const q = buildSeq(dev, { col: COL, el, say, drag, fader, pick, times, level, launch: () => { $("lq").textContent = "Coupe : " + LAUNCH[dev.launch]; } }); offAll = q.off; seqUI = q; mixPaint = () => { paint.forEach((f) => f()); q.mix(); }; }
 };
 function mode(v) {
   offAll(); homeOff(); homeOff = offAll = mixPaint = () => {}; view = v; const son = v === "son";
@@ -282,7 +274,7 @@ function mode(v) {
   if (v === "jeu" || v === "mix" || v === "arp") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); mixPaint(); })().catch(() => {}); else if (!son) dev.readPerform().catch(() => {});
 }
 $("m0").onclick = () => { zone = 0; snd.open = null; mode("son"); }; $("m1").onclick = () => mode("jeu"); $("m2").onclick = () => mode("seq"); $("m4").onclick = () => mode("arp"); $("m3").onclick = () => mode("mix"); $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
-$("vw").onclick = () => { if (DECK(fam())) { const t = cur().t; flats[t] = !flats[t]; try { localStorage.flats = JSON.stringify(flats); } catch { /* pas de mémoire */ } } else flat = !flat; page(); };
+$("vw").onclick = () => { if (DECK(fam())) { const t = cur().t; flats[t] = !flats[t]; try { localStorage.flats = JSON.stringify(flats); } catch { /* pas de mémoire */ } } page(); };
 $("keep").onclick = () => { keep = !keep; $("keep").setAttribute("aria-pressed", keep); if (!keep && view === "jeu") offAll(); };
 $("lq").onclick = () => dev.setLaunch((dev.launch + 1) % 4).catch(() => {}); $("play").onclick = () => dev.transport(dev.playing ? 2 : 1).catch(() => {});
 const full = () => { if (!document.fullscreenElement && matchMedia("(pointer:coarse)").matches) document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); };

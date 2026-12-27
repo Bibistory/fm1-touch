@@ -53,6 +53,7 @@ API void demo_run(uint32_t n)                              /* n trames de son (<
         web_keys(k);
     }
     web_render(n);
+    { static uint32_t f; if (fm1_ms - f >= 40u) { f = fm1_ms; cast_frame(0); } }   /* une image d'écran : le miroir, et son empreinte chaque seconde */
     ed_service();
 }
 static void st(uint32_t t, uint32_t i, uint8_t a, uint8_t b, uint8_t c) { uint8_t n[4] = {a, b, c, 0}; put_step(&trk[t], i, c ? 3u : b ? 2u : 1u, n, ST_NOTE, 0); }

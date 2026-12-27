@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Ce que l'app sait de Skiff : ses pages, ses moteurs, ses effets. D'après firmware/src/params.c, ui.c, perform.c.
 import { TIME_MS_X10, LFO_HZ_X100, CUTOFF_HZ } from "./tables.js";
-export const F = { INT: 0, PCT: 1, BIPCT: 2, TIME: 3, HZ: 4, CUT: 5, DB: 6, SEMI: 7, ENUM: 8, BPM: 9, NOTE: 10, ONOFF: 11, SHAPE: 15 };
+export const F = { INT: 0, PCT: 1, BIPCT: 2, TIME: 3, HZ: 4, CUT: 5, DB: 6, SEMI: 7, ENUM: 8, BPM: 9, NOTE: 10, ONOFF: 11, ST16: 14, SHAPE: 15 };
 export const G = 1000;                      // un id global g s'écrit G + g
 export const E = 2000;                      // un paramètre moteur n s'écrit E + n
 export const P = { LEVEL: 0, DIST: 33, CHOR: 34, DLY: 35, REV: 36, PAN: 39, MUTE: 40, STRUM: 138, ROOT: 25, SCALE: 26, SLEN: 29, SDIV: 30, SSWING: 31, SGATE: 32, AMODE: 17, ARATE: 18, AOCT: 19, AGATE: 20, ASWING: 21, APROB: 22, AHOLD: 23, AORDER: 24, GLIDE: 38, VOICE: 37, DIR: 91, SLCR: 45, SLPAT: 46, SLRATE: 47, SLDEPTH: 48, ITYPE: 121, IA: 122, IB: 123, IC: 124, IMIX: 125 };
@@ -25,23 +25,37 @@ export const engOf = (n) => ENG[n] || ENG[0];
 export const isKit = (n) => !!(engOf(n).oneshot || engOf(n).slices);
 export const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${isKit(n) ? "M3 12c0-2 4-3.4 9-3.4s9 1.400 9 3.400-4 3.400-9 3.400-9-1.400-9-3.400zM3 12v6c0 2 4 3.400 9 3.400s9-1.400 9-3.400v-6M10 11.500 4 3M14 11.500 20 3" : "M2.500 5.500h19v14h-19zM8.800 12.500v7M15.200 12.500v7M7.300 5.500v7h3v-7M13.700 5.500v7h3v-7"}"/></svg>`;
 
-// Les pages, dans l'ordre du FM-1. on(e) : visible sur ce moteur. pad : colonnes réunies en XY. hid : page que l'app ne
-// montre pas encore mais que SELECT traverse (w : ses crans, 1 par défaut)
-const mel = (e) => !e.oneshot, env = (e) => !e.oneshot && !e.ownenv;
+// Les pages, dans l'ordre du FM-1. n : son numéro dans Skiff 2.8 (params.c PAGES). on(e) : visible sur ce moteur. w : ses
+// fenêtres, que SELECT traverse avant la page suivante. dyn(d) : ses réglages quand le potard 1 choisit une voie ou une liaison.
+// unit : l'app la suit mais ne sait pas en lire les valeurs
+const mel = (e) => !e.oneshot, env = (e) => !e.oneshot && !e.ownenv, NONE = [null, null, null, null];
+export const LANE = { lvl: 83, tune: 101, decay: 109, pan: 127 };
+export const ROUTES = [["LFO", "PITCH", 13], ["LFO", "CUT", 14], ["LFO", "SHP", 15], ["LFO", "AMP", 16], ["ENV", "PITCH", 6], ["ENV", "CUT", 5], ["ENV", "SHP", 7], [49], [52], [55], [58]];
 export const FAM = {
-  ENV: { btn: B.ENV, pages: [{ t: "Env", ids: [1, 2, 3, 4], env: 1, on: env }, { t: "Env 2", ids: [97, 98, 99, 100], env: 1, on: env }] },
-  LFO: { btn: B.LFO, pages: [{ t: "LFO", ids: [9, 10, 11, 12] }, { t: "LFO 2", ids: [117, 118, 119, 126] }] },
-  FX: { btn: B.FX, pages: [{ t: "Mix", ids: [33, 34, 35, 36] }, { t: "Delay", ids: [35, G + 4, G + 5, G + 6], pad: [2], extra: G + 27 },
-    { t: "Reverb", ids: [36, G + 24, G + 8, G + 9], pad: [2] }, { t: "Drive", ids: [33, 95, 96, null] }, { t: "Insert", ids: [121, 122, 123, 124], pad: [2], extra: 125 },
-    { t: "Slicer", ids: [45, 46, 47, 48] }, { t: "Duck", ids: [92, 93, 94, null] }] },
-  SCL: { btn: B.SCL, pages: [{ t: "Gamme", ids: [25, 26, 27, 28], on: mel }, { t: "Accord", ids: [81, 82, 138, 139], on: mel }, { t: "Follow", ids: [135, 136, 137, null], on: mel }] },
-  EDIT: { btn: B.EDIT, pages: [{ t: "Moteur 1", ids: [E, E + 1, E + 2, E + 3] }, { t: "Moteur 2", ids: [E + 4, E + 5, E + 6, E + 7] },
-    { hid: 1, w: 10, on: (e) => e.sheets }, { hid: 1, on: (e) => e.lanes === 2 }, { hid: 1, w: "dx", on: (e) => e.sheet }, { hid: 1, on: (e) => e.lanes }, { hid: 1, on: (e) => e.slices },
-    { t: "Voix", ids: [37, 38, 41, 42], on: mel }, { t: "Voix 2", ids: [43, 44, 120, null], on: mel }] },
-  ARP: { btn: B.ARP, pages: [{ t: "Arp", ids: [17, 18, 19, 20] }, { t: "Arp 2", ids: [21, 22, 23, 24] }] },
-  SEQ: { btn: B.SEQ, pages: [{ t: "Pas" }, { t: "Notes" }, { t: "Motif", ids: [29, 30, 31, 32, 91] }, { t: "Auto" }, { t: "Morceau" }] },
-  GLO: { btn: B.GLO, pages: [{ t: "Mixer", ids: [0, 39, 36, 40] }, { t: "Delay", ids: [G + 4, G + 5, G + 6, G + 7] }, { t: "Reverb", ids: [G + 24, G + 8, G + 9, null] }, { t: "Chorus", ids: [G + 10, G + 11, G + 25, G + 26] }, { t: "Global", ids: [G, G + 1, null, null] }] },
+  ENV: { btn: B.ENV, pages: [{ t: "Env", n: 0, ids: [1, 2, 3, 4], env: 1, on: env }, { t: "Env 2", n: 1, ids: [97, 98, 99, 100], env: 1, on: env }] },
+  LFO: { btn: B.LFO, pages: [{ t: "LFO", n: 2, ids: [9, 10, 11, 12] }, { t: "LFO 2", n: 3, ids: [117, 118, 119, 126] },
+    { t: "MOD", n: 4, ids: NONE, dyn: (d) => { const r = ROUTES[d.route]; return r.length > 1 ? [null, null, null, r[2]] : [null, r[0], r[0] + 1, r[0] + 2]; } }] },
+  FX: { btn: B.FX, pages: [{ t: "Mix", n: 5, ids: [33, 34, 35, 36] }, { t: "Delay", n: 6, ids: [35, G + 4, G + 5, G + 6], extra: G + 27 },
+    { t: "Reverb", n: 7, ids: [36, G + 24, G + 8, G + 9] }, { t: "Drive", n: 8, ids: [33, 95, 96, null] }, { t: "Insert", n: 9, ids: [121, 122, 123, 124], extra: 125 },
+    { t: "Slicer", n: 10, ids: [45, 46, 47, 48] }, { t: "Duck", n: 11, ids: [92, 93, 94, null] }] },
+  SCL: { btn: B.SCL, pages: [{ t: "Gamme", n: 12, ids: [25, 26, 27, 28], on: mel }, { t: "Accord", n: 13, ids: [81, 82, 138, 139], on: mel }, { t: "Follow", n: 14, ids: [135, 136, 137, null], on: mel }] },
+  EDIT: { btn: B.EDIT, pages: [{ t: "Moteur 1", n: 15, ids: [E, E + 1, E + 2, E + 3] }, { t: "Moteur 2", n: 16, ids: [E + 4, E + 5, E + 6, E + 7] },
+    { t: "Opérateur", n: 17, w: 5, ids: NONE, unit: 1, on: (e) => e.sheets }, { t: "Tous les OP", n: 18, w: 5, ids: NONE, unit: 1, on: (e) => e.sheets },
+    { t: "Voies", n: 19, ids: NONE, dyn: (d) => [null, LANE.lvl + d.lane, LANE.tune + d.lane, LANE.decay + d.lane], on: (e) => e.lanes === 2 }, { t: "Son", n: 20, w: 4, ids: NONE, unit: 1, on: (e) => e.sheet },
+    { t: "Mix voies", n: 21, ids: NONE, dyn: (d) => [null, LANE.lvl + d.lane, LANE.pan + d.lane, null], on: (e) => e.lanes }, { t: "Tranches", n: 22, ids: NONE, unit: 1, on: (e) => e.slices }, { t: "Samples", n: 23, ids: NONE, unit: 1, on: (e) => e.usr },
+    { t: "Voix", n: 29, ids: [37, 38, 41, 42], on: mel }, { t: "Voix 2", n: 30, ids: [43, 44, 120, null], on: mel }] },
+  ARP: { btn: B.ARP, pages: [{ t: "Arp", n: 40, ids: [17, 18, 19, 20] }, { t: "Arp 2", n: 41, ids: [21, 22, 23, 24] }] },
+  SEQ: { btn: B.SEQ, pages: [{ t: "Notes", n: 42 }, { t: "Feel", n: 43 }, { t: "Motif", n: 44, ids: [29, 30, 31, 32, 91] }, { t: "Auto", n: 45 }, { t: "Morceau", n: 46 }] },
+  GLO: { btn: B.GLO, pages: [{ t: "Mixer", n: 31, ids: [0, 39, 36, 40] }, { t: "Delay", n: 32, ids: [G + 4, G + 5, G + 6, G + 7] }, { t: "Reverb", n: 33, ids: [G + 24, G + 8, G + 9, null] }, { t: "Chorus", n: 34, ids: [G + 10, G + 11, G + 25, G + 26] }, { t: "Global", n: 35, ids: [G, G + 1, null, null] }] },
 };
+export const NPAGES = 47;
+export const pageNo = (n) => { for (const f in FAM) { const page = FAM[f].pages.find((p) => p.n === n); if (page) return { fam: f, page }; } return null; };
+export const idsOf = (p, d) => p.dyn ? p.dyn(d) : p.ids || NONE;
+// EDIT 1 et 2 portent le nom que leur donne le moteur (engines : page_title)
+const EDITS = { 0: ["OSC", "FLT"], 2: ["PHASE", "LINE"], 3: ["CHIP", "MOTION"], 4: ["SET", "TONE"], 5: ["VOWEL", "TONE"], 6: ["OSC", "TONE"], 7: ["BARS", "TONE"], 8: ["GRAIN", "SPRAY"], 9: ["BODY", "EXCITE"], 10: ["KIT", "HIT"], 11: ["SOURCE", "MOVE"], 12: ["OPS", "PATCH"], 13: ["SLICE", "PLAYBACK"], 14: ["KIT", "HIT"] };
+export const pageName = (p, eng) => p.n === 15 || p.n === 16 ? EDITS[eng]?.[p.n - 15] || p.t : p.t;
+// les pistes en couleurs froides : violet, rose, jaune et orange sont réservés aux potards 1 à 4 (style.css --k1 à --k4)
+export const COL = ["#4c9bff", "#8bdc65", "#35d0e6", "#a9bccb", "#2fbf87", "#c3e8f2"];
 // nom court, bouton du FM-1, dessin ; dans l'ordre des boutons de la machine
 export const ZONES = [["Main", null, "M5 3v8M5 16v5M12 3v3M12 11v10M19 3v11M19 19v2M2.500 13.500h5M9.500 8.500h5M16.500 16.500h5"], ["FX", "FX", "M3 20V5M8.500 20V9M14 20v-7M19.500 20v-3"], ["Chords", "SCL", "M4 19h16M4 12h16M4 5h16"],
   ["Env", "ENV", "M2 20 7 4l4 7h6l5 9"], ["LFO", "LFO", "M2 12c3-11 7-11 10 0s7 11 10 0"], ["Moteur", "EDIT", "M2 12h3l2.500-7 4 14 4-14 2.500 7h4"]];
@@ -56,9 +70,8 @@ const MDST = ["", "PITCH", "CUT", "SHP", "AMP", "PAN", "DIST", "CHO", "DLY", "RE
 export const LDEST = [["PITCH", 13], ["CUT", 14], ["SHP", 15], ["AMP", 16]], EDEST = [["PITCH", 6], ["CUT", 5], ["SHP", 7]];
 export const freeRoutes = (p, src) => [49, 52, 55, 58].filter((i) => p[i] === src && p[i + 1] && p[i + 2]).map((i) => MDST[p[i + 1]]);
 export const vis = (fam, e) => FAM[fam].pages.filter((p) => !p.on || p.on(e));
-export const shown = (fam, e) => vis(fam, e).filter((p) => !p.hid);
 // crans de SELECT depuis la première page de la famille
-export function detents(fam, page, e) { let n = 0; for (const p of vis(fam, e)) { if (p === page) break; n += typeof p.w === "number" ? p.w : 1; } return n; }
+export function detents(fam, page, e) { let n = 0; for (const p of vis(fam, e)) { if (p === page) break; n += p.w || 1; } return n; }
 
 // Effets de jeu. a : dosage 0..1 ; b(id) : la valeur d'origine. Rend [[id, valeur]...], dans l'ordre d'envoi.
 const up = (id) => (a, b) => [[id, b(id) + (127 - b(id)) * a]];
@@ -91,6 +104,7 @@ export function show(d, v) {
     case F.DB: return v <= 0 ? ["OFF", ""] : [fix((v - 112) / 2, 1), "dB"];
     case F.SEMI: return [(v > 0 ? "+" : "") + v, "st"];
     case F.NOTE: return [["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][((v % 12) + 12) % 12], ""];
+    case F.ST16: { const t = (v - 64) * 3 / 16; return [(t > 0 ? "+" : "") + fix(t, 1).replace("-0.0", "0.0"), "st"]; }
     case F.ONOFF: return [v ? "ON" : "OFF", ""];
     case F.SHAPE: return [v <= 0 ? "LP" : v === 64 ? "BP" : v >= 127 ? "HP" : String(v), ""];
     default: return [String(v), d.unit || ""];

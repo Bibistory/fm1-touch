@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // L'état du FM-1 vu par l'app : lecture au branchement, suivi en direct, navigation, effets tenus.
 import { C, Link, ports, rd, str, u32, v14 } from "./midi.js";
-import { B, BLACK, E, EN, ENG_ORDER, ESYNC, EUCLID, F, FAM, FX, G, P, PANEL_BTN, WHITE, detents, engOf, kept, vis } from "./skiff.js";
+import { B, BLACK, E, EN, ENG_ORDER, ESYNC, EUCLID, F, FAM, FX, G, LANE, NPAGES, P, PANEL_BTN, ROUTES, WHITE, detents, engOf, idsOf, kept, pageNo, vis } from "./skiff.js";
 import { Hist } from "./hist.js";
 const JOURNAL = "fm1-effets-tenus", SOLO = "fm1-solo";
 const BUF = new Set([0, 2, 4, 6, 11, 12, 14, 16, 21, 23]);      // les effets à mémoire : le dernier appuyé joue
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const store = (o) => { try { o ? localStorage.setItem(JOURNAL, JSON.stringify(o)) : localStorage.removeItem(JOURNAL); } catch { /* mode privé */ } };
+
+const M7 = [1, 2, 3, 4, 5, 6, 7].reduce((a) => Math.imul(a, 31), 1), INV = (() => { let x = 1; for (let i = 0; i < 6; i++) x = Math.imul(x, 2 - Math.imul(M7, x)); return x; })();      // 31^7 et son inverse, modulo 2^32
 
 export class Device extends EventTarget {
   t = []; g = []; sel = 0; desc = new Map(); edesc = new Map(); playing = false; mute = Array(6).fill(false); staged = Array(6).fill(0); launch = 1;
@@ -48,7 +50,7 @@ export class Device extends EventTarget {
     return d;
   }
   async load(progress) {
-    const ids = new Set([P.LEVEL, P.PAN, 5, 6, 7, 13, 14, 15, 16, 126]); for (const f of Object.values(FAM)) for (const p of f.pages) p.ids?.forEach((x) => x !== null && x < E && ids.add(x));
+    const ids = new Set([P.LEVEL, P.PAN, 5, 6, 7, 13, 14, 15, 16, 126, ...Array.from({ length: 12 }, (_, i) => 49 + i), ...Object.values(LANE).flatMap((a) => Array.from({ length: 8 }, (_, i) => a + i))]); for (const f of Object.values(FAM)) for (const p of f.pages) p.ids?.forEach((x) => x !== null && x < E && ids.add(x));
     for (const p of FAM.FX.pages) if (p.extra && p.extra - G < this.gc) ids.add(p.extra);
     const all = [...ids], n = all.length + 18; let k = 0; const tick = () => progress?.(++k / n);
     await this.link.ask(C.WATCH, [3]);
@@ -89,7 +91,7 @@ export class Device extends EventTarget {
       : ty < 9 ? [["RATE", F.HZ], ["DEPTH", F.PCT], ["FDBK", F.PCT]] : [["CUTOFF", F.CUT], ["RES", F.PCT], ["SHAPE", F.SHAPE]];
     l?.forEach(([label, fmt, split], k) => Object.assign(this.desc.get(P.IA + k), { label, fmt, split }));
   }
-  get eng() { return engOf(this.t[this.sel].eng); }
+  get eng() { const n = this.t[this.sel].eng, e = engOf(n); return n === 4 ? { ...e, usr: /^USR/i.test(this.edesc.get(0)?.names[this.val(E)] || "") } : e; }
   dsc(x) { if (x === null) return null; const d = x >= E ? this.edesc.get(x - E) : this.desc.get(x); return d && (x === 1 || x === 2 || x === 4) && this.val(126) ? { ...d, fmt: F.INT, unit: "", split: ESYNC } : d; }
   val(x) { return x >= G && x < E ? this.g[x - G] : this.t[this.sel].p[this.id(x)]; }
 
@@ -154,17 +156,23 @@ export class Device extends EventTarget {
     const s0 = this.sel, own = this.lrun || this.hist.busy || this.tooling, before = this.shot(s0), old = this.t.map((x) => x.eng + ":" + x.preset), a = await this.dumpSel(), t = this.sel;
     await this.dumpTrack(t); for (let k = 0; k < 6; k++) if (k !== t && a[2 + 6 * k] + ":" + a[3 + 6 * k] !== old[k]) { await this.dumpTrack(k); this.user[k] = undefined; loaded = 2; }
     const late = performance.now() - (this.lt || -1e4) < 1500; await this.whose(t, loaded && t === s0 && !own && !(late && old[t] === this.t[t].eng + ":" + this.t[t].preset)); if (loaded === true && t === s0 && !own && (old[t] !== this.t[t].eng + ":" + this.t[t].preset || before.slot !== this.user[t])) { this.undoT = t; this.hist.sound(t, before, this.shot(t)); }
-    await this.readEngine(); this.emit("reload"); }
+    await this.readEngine(); this.settle(); this.emit("reload"); }
+  // une page que la piste n'a plus (autre moteur, autre piste) : le FM-1 passe à la première de la famille, sinon à HOME (ui_draw.c)
+  settle() {
+    const l = this.loc; if (!l?.page || this.nav || vis(l.fam, this.eng).includes(l.page)) return; const p = vis(l.fam, this.eng)[0];
+    this.hr = null; if (p) this.at({ fam: l.fam, page: p }, this.sure); else this.loc = { fam: null }; this.emit("goto", this.loc);
+  }
 
   // --- lecture en direct
   push(c, a) {
     if (c === C.CHANGED) {
       const x = a[0] === 1 ? G + a[1] : a[1] + (a[0] === 2 ? 128 : 0), v = rd(a, 2);
       if (x >= G) { if (this.ready && this.g[x - G] !== v) this.hist.fromUnit({ id: x - G, from: this.g[x - G], to: v }); this.g[x - G] = v; } else if (this.t[this.sel]) { if (this.isHeld(this.sel, x)) return; if (this.ready && x !== P.MUTE && this.t[this.sel].p[x] !== v) this.hist.fromUnit({ t: this.sel, id: x, from: this.t[this.sel].p[x], to: v }); this.t[this.sel].p[x] = v; if (x === P.MUTE) this.mute[this.sel] = !!v; }
+      if (this.ready && x < G) this.pickSeen(x);
       if (this.ready) { this.emit("changed", { x: x >= this.pe && x < G ? E + x - this.pe : x }); if (x === P.ITYPE) this.readInsert().then(() => this.emit("page"), () => {}); }
     } else if (c === C.TCHANGED) {
       const t = this.t[a[0]]; if (!t) return; t.p[a[1]] = rd(a, 2); if (a[1] === P.MUTE) this.mute[a[0]] = !!rd(a, 2); this.emit("mix");
-    } else if (c === C.STEP) { if (this.stepsOn) this.readStep(a[1] ?? this.sel, a[0]).catch(() => {});
+    } else if (c === C.STEP) { if ((a[1] ?? this.sel) === this.sel) this.stepSeen(a[0]); if (this.stepsOn) this.readStep(a[1] ?? this.sel, a[0]).catch(() => {});
     } else if (c === C.RELOAD && this.ready) { clearTimeout(this.rl); this.rl = setTimeout(() => this.refresh(true).catch(() => {}), 60); }
   }
   async poll() {
@@ -372,20 +380,21 @@ export class Device extends EventTarget {
     (async () => {
       while (this.want) {
         const [f, p] = this.want; this.want = null;
-        if (!f) { if (this.loc?.fam !== null || !this.loc) { if (!this.loc) await this.tap(B.EDIT); await this.tap(B.HOME); } this.loc = { fam: null }; continue; }
+        if (!f) { if (this.loc?.fam !== null || !this.loc) { if (!this.loc) { await this.tap(B.EDIT); await this.enc(EN.SELECT, -40); await wait(35); this.pn = 15; this.sure = true; } await this.tap(B.HOME); } this.loc = { fam: null }; continue; }
         if (this.loc?.fam === f && this.loc.page === p) continue;
         await this.tap(FAM[f].btn); await this.enc(EN.SELECT, -40); await wait(35);
         const n = detents(f, p, this.eng); if (n) { await this.enc(EN.SELECT, n); await wait(35); }
-        this.loc = { fam: f, page: p }; (this.lastPage ??= {})[f] = p;
+        this.at({ fam: f, page: p }, true);
       }
     })().catch(() => { this.loc = null; }).finally(() => setTimeout(() => { this.nav = false; if (this.want) this.go(...this.want); }, 80));
   }
   // --- suivi des boutons du FM-1 (les enregistrements T et K du miroir d'écran)
   async setFollow(on) { if (!this.panel || on === this.follow || this.castFails > 3) return; this.follow = on; await this.link.ask(C.CAST, [on ? 1 : 0]).catch(() => {}); }
   cast(a) {
-    if (a.length === 1) { this.castFails++; this.follow = false; if (this.castFails <= 3) setTimeout(() => this.wantFollow && this.setFollow(true), 500); return; }
+    if (a.length === 1) { this.castFails++; this.sure = false; this.follow = false; if (this.castFails <= 3) setTimeout(() => this.wantFollow && this.setFollow(true), 500); return; }
     const ty = u32(a, 6) >>> 24, w = u32(a, 11), s = u32(a, 16) | 0;
-    if (ty === 75) { const r = w & 255; if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
+    if (ty === 75) { const r = w & 255; if (r === EN.PRESETS && this.onStep() && !this.nav) this.stepMoved(s); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
+    if (ty === 67) return this.check(u32(a, 11));
     if (ty !== 84) return;
     const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
     if (dn) this.dt = now;
@@ -393,19 +402,76 @@ export class Device extends EventTarget {
     const lab = PANEL_BTN.findIndex((m) => up >> m & 1);
     if (lab === B.HOME) { this.loc = { fam: null }; return this.emit("goto", this.loc); }
     const f = Object.keys(FAM).find((k) => FAM[k].btn === lab);
-    if (!f) { if (lab === B.SAVE) this.loc = { fam: "?" }; return; }
+    if (!f) { if (lab === B.SAVE) { this.loc = { fam: "?" }; this.sure = false; } return; }
     const v = vis(f, this.eng); if (!v.length) return;
-    const p = this.loc?.fam === f ? v[(v.indexOf(this.loc.page) + 1) % v.length] : this.lastPage?.[f] ?? v[0];
-    this.loc = { fam: f, page: p }; (this.lastPage ??= {})[f] = p; if (!p.hid) this.emit("goto", this.loc);
+    const same = this.loc?.fam === f, old = this.lastPage?.[f], p = same ? v[(v.indexOf(this.loc.page) + 1) % v.length] : v.includes(old) ? old : v[0];
+    this.at({ fam: f, page: p }, same ? this.sure : !!old && old === p); this.emit("goto", this.loc);
   }
+  // la page où l'on est. sure : certaine (l'app l'a ouverte, ou le FM-1 l'a confirmée), et pas seulement déduite
+  sure = false; pn = -1; wins = new Map(); at(l, sure) { this.loc = l; this.sure = sure; this.pn = l.page.n; (this.lastPage ??= {})[l.fam] = l.page; }
   // un potard vient de changer le réglage x : la page du FM-1 est forcément la sienne (rattrape un cran de SELECT manqué)
   turned(fam, x) {
-    const l = FAM[fam].pages, i = this.loc?.page?.ids?.includes(x) ? l.indexOf(this.loc.page) : l.findIndex((p) => p.ids?.includes(x)); if (i < 0 || this.nav || performance.now() - (this.kt || -1e4) > 150 || performance.now() - (this.st || -1e4) < 400) return -1;
-    this.loc = { fam, page: FAM[fam].pages[i] }; return i;
+    const l = FAM[fam].pages, has = (p) => idsOf(p, this).includes(x), i = this.loc?.page && has(this.loc.page) ? l.indexOf(this.loc.page) : l.findIndex(has); if (i < 0 || this.nav || performance.now() - (this.kt || -1e4) > 150 || performance.now() - (this.st || -1e4) < 400) return -1;
+    if (l[i] !== this.loc?.page) { this.hr = null; this.at({ fam, page: l[i] }, true); } return i;
   }
   stepped(s) {
     this.st = performance.now();
-    const f = this.loc?.fam; if (!f || !FAM[f] || this.loc.page?.hid) return; const v = vis(f, this.eng), p = v[Math.max(0, Math.min(v.length - 1, v.indexOf(this.loc.page) + s))];
-    this.loc = { fam: f, page: p }; (this.lastPage ??= {})[f] = p; if (!p.hid) this.emit("goto", this.loc);
+    const f = this.loc?.fam; if (!f || !FAM[f]) return; const v = vis(f, this.eng), d = Math.sign(s); let i = v.indexOf(this.loc.page);
+    for (let n = Math.abs(s); n; n--) {                 // une page à fenêtres les fait défiler avant de laisser la place
+      const w = (this.wins.get(v[i]) || 0) + d; if (v[i]?.w && w >= 0 && w < v[i].w) { this.wins.set(v[i], w); continue; }
+      if (!v[i + d]) break; i += d; if (v[i].w) this.wins.set(v[i], d > 0 ? 0 : v[i].w - 1);
+    }
+    if (v[i] === this.loc.page || !v[i]) return; this.at({ fam: f, page: v[i] }, this.sure); this.emit("goto", this.loc);
+  }
+
+  // --- la page, confirmée par le FM-1. Une fois par seconde, le miroir d'écran envoie une empreinte (cast.c cast_hash) :
+  // (piste | page << 4 | accueil << 12 | menu << 14 | couche << 16 | pas << 24) * 31^7 + le reste, qui ne dépend que de la
+  // musique. Tant qu'elle n'a pas changé, la différence avec une empreinte prise sur une page connue donne la page exacte.
+  hr = null; cur = 0;                         // hr : ce reste. cur : le pas choisi sur le FM-1 (NOTES, FEEL)
+  check(h) {
+    if (this.nav || this.mrun || this.ms?.down || this.tooling || !/2\.8/.test(this.version)) return; const now = performance.now();
+    if (this.hr !== null) {
+      const x = Math.imul(h - this.hr | 0, INV) >>> 0, n = x >>> 4 & 255, home = x >>> 12 & 3, menu = x >>> 14 & 3, layer = x >>> 16 & 255;
+      if ((x & 15) === this.sel && n < NPAGES && home < 2 && menu < 3 && layer < 16 && x >>> 24 < 64) {
+        if (!menu && !layer) this.truth(n, !!home, x >>> 24);
+        return;
+      }
+    }
+    this.hr = null; if (!this.sure || this.pn < 0 || !this.loc || this.loc.fam === "?" || this.loc.page && !vis(this.loc.fam, this.eng).includes(this.loc.page) || now - Math.max(this.dt || 0, this.st || 0, this.kt || 0) < 400) return;
+    this.hr = h - Math.imul(this.sel | this.pn << 4 | (this.loc.fam === null) << 12 | this.cur << 24, M7) | 0;
+  }
+  truth(n, home, cur) {
+    const l = pageNo(n); if (l && !home && !vis(l.fam, this.eng).includes(l.page)) { this.hr = null; this.sure = false; return; }
+    this.checked = (this.checked || 0) + 1; this.sure = true; this.pn = n;
+    if (cur !== this.cur) { this.cur = cur; this.emit("cursor", cur); }
+    if (home) { if (this.loc?.fam === null) return; this.loc = { fam: null }; return this.emit("goto", this.loc); }
+    if (!l) { this.loc = { fam: "?" }; return; }
+    if (this.loc?.page === l.page) return; this.at(l, true); this.emit("goto", l);
+  }
+
+  // --- le pas choisi sur NOTES et FEEL (potard PRESETS), dans les deux sens
+  onStep() { const n = this.loc?.page?.n; return n === 42 || n === 43; }
+  stepMoved(s) {
+    const n = Math.max(1, this.t[this.sel].p[P.SLEN]), S = this.steps[this.sel]; let c = ((this.cur + s) % n + n) % n;
+    while (c > 0 && c < n - 1 && S[c]?.time === 1) c += Math.sign(s);          // (il saute les liaisons)
+    if (c !== this.cur) { this.cur = c; this.emit("cursor", c); }
+  }
+  stepSeen(i) { this.seen ??= new Set(); this.seen.add(i); clearTimeout(this.seenT); this.seenT = setTimeout(() => { const l = this.seen; this.seen = null; if (this.onStep() && performance.now() - (this.kt || -1e4) < 400 && !l.has(this.cur)) { this.cur = Math.min(...l); this.hr = null; this.emit("cursor", this.cur); } }, 60); }
+  async cursorTo(i) { if (this.panel && this.sure && this.onStep() && !this.nav && i !== this.cur) await this.enc(EN.PRESETS, i - this.cur).catch(() => {}); }
+
+  // --- la voie (Voies, Mix voies) et la liaison (MOD) que le potard 1 choisit
+  lane = 0; route = 0;
+  kind() { const n = this.loc?.page?.n; return n === 4 ? "route" : n === 19 || n === 21 ? "lane" : null; }
+  picked(s) { const k = this.kind(); if (k) this.pickSet(k, k === "route" ? this.route + Math.sign(s) : this.lane + s); }
+  pickSet(k, v) { v = Math.max(0, Math.min(k === "route" ? ROUTES.length - 1 : 7, v)); if (v !== this[k]) { this[k] = v; this.emit("page"); } }
+  // le FM-1 change un réglage d'une autre voie ou liaison que celle affichée : c'est la sienne qui compte
+  pickSeen(x) {
+    const k = this.kind(); if (!k || idsOf(this.loc.page, this).includes(x)) return;
+    if (k === "lane") { const a = Object.values(LANE).find((a) => x >= a && x < a + 8); if (a) this.pickSet(k, x - a); } else { const r = ROUTES.findIndex((r) => r.length > 1 ? r[2] === x : x >= r[0] && x < r[0] + 3); if (r >= 0) this.pickSet(k, r); }
+  }
+  async pickTo(k, v) {
+    let d = v - this[k]; const on = this.panel && this.sure && this.kind() === k && !this.nav; this.pickSet(k, v); if (!on || !d) return;
+    const one = async (n) => { this.ours = performance.now() + 250; await this.enc(EN.K1, n).catch(() => {}); };
+    if (k === "lane") return one(d); for (; d; d -= Math.sign(d)) { await one(Math.sign(d)); await wait(30); }
   }
 }

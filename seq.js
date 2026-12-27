@@ -13,9 +13,10 @@ const REST = { notes: [], time: 2, flags: 0, vel: 100, hit: 0, acc: 0, more: [10
 const TABS = ["Pas", "Notes", "Motif", "Auto", "Morceau"];
 let wipe = false, tab = 0, pg = 0, zoom = null, top = null; const gone = new Map(), lastLane = {};
 
-export const setTab = (i) => { tab = i; };
+// i : la page de SEQ sur le FM-1. NOTES et FEEL sont les deux lignes de Notes
+export const setTab = (i) => { tab = Math.max(1, i); };
 
-export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
+export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, level }) {
   const root = document.getElementById("seq"), drum = (t) => dev.t[t].eng === 10 || dev.t[t].eng === 14, len = (t) => dev.t[t].p[P.SLEN];
   const on = (s) => !!s && s.time !== 2 && (s.time === 1 || s.notes.length > 0 || s.hit > 0);
   root.innerHTML = ""; const bar = el("div", "bar2"), tb = el("div", "tabs"), head = el("div"), side = el("div", "side"), body = el("div", "body"), foot = el("div", "foot"); let grid = el("div", "grid"), pat = null; head.id = "sq"; const rc = el("div", "rc"), met = el("button", "", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.500 3h7l4 18h-15zM6 15h12M12 15l6-10"/></svg>'), rec = el("button", "rec"); met.setAttribute("aria-label", "Métronome"); rc.append(met, rec); bar.append(tb, head, rc);
@@ -55,9 +56,10 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
   function draw() {
     pat?.off(); pat = null; [...tb.children].forEach((b, i) => b.setAttribute("aria-pressed", i === tab)); rc.hidden = tab > 2; foot.hidden = true; body.innerHTML = ""; root.classList.toggle("song", tab === 4);
     if (tab) {
-      dev.stepsOn = null; cells = []; rows = []; if (tab < 4) zoom = dev.sel; if (tab > 1) dev.go("SEQ", FAM.SEQ.pages[tab]); const area = el("div"); body.append(area);
-      pat = buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pick, col, scales: SCALES, lanes: LANES, name, hits, drum }); geo = key(); return mix();
+      dev.stepsOn = null; cells = []; rows = []; if (tab < 4) zoom = dev.sel; if (tab > 1 || !dev.onStep()) dev.go("SEQ", FAM.SEQ.pages[tab > 1 ? tab : 0]); const area = el("div"); body.append(area);
+      pat = buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pick, times, level, col, scales: SCALES, lanes: LANES, name, hits, drum }); geo = key(); return mix();
     }
+    if (dev.onStep()) dev.go(null, null);                       // Pas : le clavier du FM-1 rejoue la piste au lieu d'écrire dans le motif
     body.append(grid);
     const n = Math.max(1, Math.ceil(Math.max(...(zoom === null ? dev.t.map((_, i) => len(i)) : [len(zoom)])) / 16)); pg = Math.min(pg, n - 1); dev.watchSteps([pg * 16, pg * 16 + 16], zoom ?? 0);
     head.innerHTML = ""; const btn = (h, f, a) => { const b = el("button", "", h); b.onclick = f; if (a !== undefined) b.setAttribute("aria-pressed", a); head.append(b); return b; };
@@ -121,5 +123,5 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick }) {
   }
   const st = ({ detail: { t, i } }) => { if (tab || i >> 4 !== pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
   dev.addEventListener("step", st); dev.addEventListener("head", heads); draw();
-  return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("rec", recs); clearInterval(ct); dev.removeEventListener("head", heads); }, mix };
+  return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("rec", recs); clearInterval(ct); dev.removeEventListener("head", heads); }, mix, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; setTab(i); if (o === tab && tab === 1) pat?.frame(); else if (o !== tab) draw(); } };
 }

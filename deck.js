@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Son > Effets et Accords, comme l'écran Arp : une ligne par page du FM-1, une colonne par potard, le cadre sur la page que
 // les potards contrôlent. En haut, toutes les pages dans l'ordre de SELECT, chacune avec son interrupteur. D'après params.c, slicer.c, chord.c, duck.c.
-import { EDEST, F, G, LDEST, P, freeRoutes, show } from "./skiff.js";
+import { E, EDEST, F, G, LDEST, P, ROUTES, freeRoutes, idsOf, pageName, show } from "./skiff.js";
 import { LFO_HZ_X100, TIME_MS_X10 } from "./tables.js";
-const DMODE = G + 27, COL = ["#ff5a36", "#22c3b4", "#ffbf00", "#9580ff", "#ff6fae", "#a3e635"];
+const DMODE = G + 27, LANES = ["KICK", "SNARE", "CLAP", "CL HAT", "OP HAT", "TOM", "RIM", "BELL"];
 const SL_PAT = [0x5555, 0xB6DB, 0x5249, 0xB777, 0x6D6D, 0x0F0F, 0x1111, 0x54A5, 0x5333, 0xA929, 0xAAFF, 0xD501, 0xAAAA, 0xAB6B, 0xBB5D, 0x7597];
 // les durées utiles, dans l'ordre du potard (DTIME_ORDER, SLDIV_ORDER) ; les autres restent au potard
 const DTIME = ["1/4", "1/8D", "1/8", "8T", "1/16", "16T"], SLDIV = ["1/8", "8T", "1/16", "16T", "1/32", "32T"];
@@ -47,7 +47,7 @@ const wave = (w, n, a = 40) => { let s = ""; for (let i = 0; i <= 60; i++) s += 
 const WN = ["Sinus", "Triangle", "Scie", "Carré", "Hasard"], amt = {};
 
 // rend frame(page) : déplace le cadre, ou dit non si la page n'est pas sur les deux lignes affichées
-export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, level, env, paint, norm, put, cont, say, flat, pages, cur, open }) {
+export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, level, env, paint, norm, put, cont, dead, say, flat, pages, cur, open }) {
   const set = (x, v) => { dev.set(x, v); paint.get(x)?.(); }, tie = (x, f) => { const o = paint.get(x); paint.set(x, () => { o?.(); f(); }); f(); };
   const txt = (x) => show(dev.dsc(x), dev.val(x)).join(" ").trim(), v = (x) => dev.val(x);
   const D = el("div", "deck"), L = el("div", "dl"), R = el("div", "arps"); D.append(L, R); root.append(D);
@@ -55,7 +55,7 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
   const chord = () => chordOf(v(81), v(82), v(25), v(26), 60 + v(25)), one = () => v(P.VOICE) && !v(P.AMODE);
   const notes = () => { const c = chord(); return c ? new Set((one() ? [0] : c.iv).map((i) => c.r + i - 48)) : new Set(); };
   const marks = (x, d) => SENDS.includes(x) ? [["0", 0], ["25", 32], ["50", 64], ["100", 127]] : x === P.STRUM ? [0, 20, 40, 80].map((n) => [String(n), n]) : d.split || d.fmt === F.INT ? []
-    : d.fmt === F.BIPCT ? [["−50", -32], ["0", 0], ["+50", 32]] : d.fmt === F.SEMI ? [["−12", -12], ["0", 0], ["+7", 7], ["+12", 12]] : d.fmt === F.SHAPE ? [["LP", 0], ["BP", 64], ["HP", 127]] : d.fmt === F.PCT ? undefined : [];
+    : d.fmt === F.BIPCT ? [["−50", -32], ["0", 0], ["+50", 32]] : d.fmt === F.ST16 ? [["−6", 32], ["0", 64], ["+6", 96]] : d.fmt === F.SEMI ? [["−12", -12], ["0", 0], ["+7", 7], ["+12", 12]] : d.fmt === F.SHAPE ? [["LP", 0], ["BP", 64], ["HP", 127]] : d.fmt === F.PCT ? undefined : [];
   // un dessin dans une case, refait quand un des réglages xs bouge
   const draw = (e, f, ...xs) => { const p = e.querySelector("path"); xs.forEach((x) => tie(x, () => p.setAttribute("d", f()))); };
   const under = (e, note) => { e.insertAdjacentHTML("afterbegin", svg); e.firstChild.classList.add("bg"); if (note) e.append(el("small", "all", "commun aux six pistes")); return e; };
@@ -75,22 +75,41 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
       tie(x, () => { const a = v(x), z = -d.min / (d.max - d.min), p = norm(x); e.style.setProperty("--a", Math.min(p, z)); e.style.setProperty("--b", Math.max(p, z)); e.classList.toggle("on1", !!a); e.lastChild.textContent = a ? txt(x) : "OFF"; });
       drag(e, () => norm(x), (s, dx) => { let y = Math.round(d.min + cl(s + dx) * (d.max - d.min)); set(x, Math.abs(y) < 2 ? 0 : y); }, { up: (m, c) => { if (m || c) return; const o = v(x); if (o) amt[k] = o; set(x, o ? 0 : amt[k] || 32); } }); keys(e, (a, b) => set(x, v(x) + a + b));
     }
+    const go = el("button", "gomod", "MOD ▶"); go.onclick = () => open(pages.find((q) => q.n === 4)); Z.append(go);
     const more = freeRoutes(dev.t[dev.sel].p, 1); if (more.length) { const e = el("small", "more1", "+ MOD : " + more.join(", ")); g.append(e); }
   };
   const shape = (Z, x) => { pick(Z, x, 3, WN); const e = Z.lastChild; e.classList.add("wv"); e.append(el("small", "")); e.querySelectorAll("button").forEach((b, i) => { b.setAttribute("aria-label", WN[i]); b.innerHTML = svg; b.querySelector("path").setAttribute("d", i === 4 ? "M0 60H20V20H40V80H60V35H80V65H100" : wave(i, 1)); }); tie(x, () => { e.lastChild.textContent = WN[v(x)]; }); };
-  const goes = (t) => { const p = dev.t[dev.sel].p, l = t === "Env 2" ? freeRoutes(p, 9) : ["volume", ...EDEST.filter(([, i]) => p[i]).map(([n]) => n), ...freeRoutes(p, 2)]; return `${t.toUpperCase()} · ${l.length ? "agit sur " + [...new Set(l)].join(", ") : "reliée à rien, sans effet (page MOD du FM-1)"}`; };
+  const goes = (t) => { const p = dev.t[dev.sel].p, l = t === "Env 2" ? freeRoutes(p, 9) : ["volume", ...EDEST.filter(([, i]) => p[i]).map(([n]) => n), ...freeRoutes(p, 2)]; return `${t.toUpperCase()} · ${l.length ? "agit sur " + [...new Set(l)].join(", ") : "reliée à rien, sans effet (LFO, page MOD)"}`; };
   const LS = ["OFF", "1/1", "1/2", "1/4", "1/8", "1/16"];
 
+  // MOD : le potard 1 choisit une des onze liaisons ; les sept premières sont fixes, seul leur AMOUNT se règle
+  const dst = () => dev.dsc(50).names.map((n) => /^E[1-8]$/.test(n) ? dev.dsc(E + +n[1] - 1)?.label || n : n);
+  const rt = (r) => { const a = ROUTES[r], p = dev.t[dev.sel].p; return a.length > 1 ? [a[0], a[1], a[2]] : [dev.dsc(a[0]).names[p[a[0]]], dst()[p[a[0] + 1]], a[0] + 2]; };
+  const pickK = (Z, k, names, cols, label) => { const e = el("div", "t pick ln8", `<b>${label}</b>`); e.style.setProperty("--n", cols); names.forEach((n, i) => { const b = el("button", "", n); b.setAttribute("aria-pressed", dev[k] === i); b.onclick = () => dev.pickTo(k, i).catch(() => {}); e.append(b); }); Z.append(e); };
+  const fixed = (Z, label, val) => Z.append(el("div", "t step fix", `<b>${label}</b><small>fixe</small><div class="now"><output>${val}</output></div>`));
+  const routes = () => {
+    const Z = el("section", "apg more routes"); R.append(Z);
+    ROUTES.forEach((_, r) => { const b = el("button", ""); b.setAttribute("aria-pressed", dev.route === r); b.onclick = () => dev.pickTo("route", r).catch(() => {}); Z.append(b); const x = rt(r)[2], f = () => { const [s, d] = rt(r), on = v(x) && s !== "OFF" && d !== "OFF"; b.innerHTML = `<b>${r + 1}</b>${s === "OFF" && d === "OFF" ? "libre" : `${s} → ${d}`}<em>${on ? txt(x) : "–"}</em>`; b.classList.toggle("dim", !on); }; for (const y of ROUTES[r].length > 1 ? [x] : [x - 2, x - 1, x]) tie(y, f); });
+    const b = el("button", "bk", "◀ LFO"); b.onclick = () => open(pages[0]); Z.append(b);
+  };
+  const HINT = { 17: "un opérateur : ses niveaux, son accord, son enveloppe", 18: "les six opérateurs côte à côte", 20: "le son de chaque voie du kit", 22: "où la boucle est découpée", 23: "le niveau de chaque sample" };
+
   const row = (q) => {
-    const Z = el("section", "apg"), t = q.t; Z.setAttribute("aria-label", `Page ${t} du FM-1`); R.append(Z); Z.addEventListener("pointerdown", () => { if (q !== at) open(q); }, true);
+    const Z = el("section", "apg"), t = q.t; Z.setAttribute("aria-label", `Page ${t} du FM-1`); R.append(Z); Z.addEventListener("pointerdown", () => { if (q !== at) open(q); }, true); const ids = idsOf(q, dev);
+    if (q.unit) { Z.append(el("div", "t unit", `<b>${q.t}</b><p>Page ouverte sur le FM-1 : ${HINT[q.n]}. Ses valeurs se lisent sur son écran, l'app ne les reçoit pas encore.</p>`)); return Z; }
     const it = v(P.ITYPE), pads = flat(t) ? [] : t === "Mix" ? [0, 2] : t === "Delay" || t === "Reverb" ? [2] : t === "Insert" && it ? [it === 9 ? 1 : 2] : [];
     if (q.env && !flat(t)) {
       env(Z, q.ids); const e = Z.lastChild; e.append(...[0, 1, 2, 3].map((k) => { const i = el("i", "q"); i.dataset.k = k; return i; }), el("small", "to", goes(t))); return Z;
     }
     for (let k = 0; k < 4; k++) {
-      const x = q.ids[k], d = x === null ? null : dev.dsc(x), n0 = Z.children.length;
-      if (!d) Z.append(t === "Follow" ? el("div", "t nil") : el("div", "t gr", "<b>Aperçu</b>" + svg));
-      else if (pads.includes(k) && cont(x) && cont(q.ids[k + 1])) { pad(Z, k, x, q.ids[k + 1]); Z.lastChild.dataset.k = `${k} ${k + 1}`; k++; continue; }
+      const x = ids[k], d = x === null ? null : dev.dsc(x), n0 = Z.children.length, kit = q.n === 19 || q.n === 21;
+      if (kit && !k) pickK(Z, "lane", LANES, 4, "VOIE"); else if (kit && x !== null) level(Z, x, marks(x, d), ["", "LEVEL", q.n === 19 ? "TUNE" : "PAN", "DECAY"][k]);
+      else if (q.n === 4 && !k) { const e = el("div", "t step", `<b>ROUTE</b><small>${dev.route + 1} / 11</small><div class="now"><output>${dev.route + 1}</output></div><button aria-label="Liaison précédente">◀</button><button aria-label="Liaison suivante">▶</button>`), [a, b] = e.querySelectorAll("button"); a.disabled = !dev.route; b.disabled = dev.route > 9; a.onclick = () => dev.pickTo("route", dev.route - 1).catch(() => {}); b.onclick = () => dev.pickTo("route", dev.route + 1).catch(() => {}); e.classList.add("two2"); Z.append(e); }
+      else if (q.n === 4 && k < 3 && x === null) fixed(Z, ["", "SOURCE", "DEST"][k], rt(dev.route)[k - 1]);
+      else if (q.n === 4 && k < 3) long(Z, x, k === 1 ? 4 : 6, D, { label: ["", "SOURCE", "DEST"][k], names: k === 2 ? dst() : undefined });
+      else if (q.n === 4) level(Z, x, undefined, "AMOUNT");
+      else if (!d || dead(x)) Z.append(t !== "Drive" && t !== "Duck" ? el("div", "t nil") : el("div", "t gr", "<b>Aperçu</b>" + svg));
+      else if (pads.includes(k) && cont(x) && cont(ids[k + 1])) { pad(Z, k, x, ids[k + 1]); Z.lastChild.dataset.k = `${k} ${k + 1}`; k++; continue; }
       else if (x === 10) shape(Z, x); else if (x === 117) times(Z, x, LS, 3); else if (x === 11) level(Z, x, [["0°", 0], ["90°", 32], ["180°", 64], ["270°", 96]]);
       else if (x === G + 4) times(Z, x, DTIME, 3); else if (x === P.SLRATE) times(Z, x, SLDIV, 3);
       else if (x === P.SLPAT) long(Z, x, 4, D, { only: 1, pic: () => bars(v(x), v(P.SLDEPTH) / 127), dress: (o) => o.querySelectorAll("button").forEach((b, i) => { b.classList.add("pt"); b.innerHTML = `<span>${i + 1}</span>${bars(i + 1, 1)}`; }) });
@@ -98,13 +117,13 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
       else if (x === 26) long(Z, x, 4, D, { pic: () => kbd(12, (i) => SCALE[v(26)] >> ((i - v(25) + 12) % 12) & 1, v(25)) });
       else if (x === 81) long(Z, x, 5, D, { tag: () => { const c = chord(); return c ? chordName(c.r, c.m) : ""; } });
       else if (x === 82) long(Z, x, 5, D, { pic: () => { const n = notes(), c = chord(), lo = n.size ? Math.floor(Math.min(...n) / 12) * 12 : 0; return kbd(Math.max(...n, 0) - lo < 24 ? 24 : 36, (i) => n.has(i + lo), c ? c.r : 0); }, tag: () => v(81) && one() ? "mono" : null });
+      else if (d.fmt === F.ENUM && d.names.length > 8) long(Z, x, 5, D);
       else if (d.fmt === F.ENUM) pick(Z, x, d.names.length > 6 ? 4 : d.names.length === 4 ? 2 : d.names.length === 2 ? 1 : 3); else level(Z, x, marks(x, d));
       if (Z.children.length > n0) Z.lastChild.dataset.k = k;
     }
     const T = Z.children, re = (e, ...ys) => ys.forEach((y) => tie(y, e.own));
     if (t === "Slicer") { re(T[1], P.SLDEPTH); tie(P.SLCR, () => T[1].classList.toggle("out", !v(P.SLCR))); }
     if (t === "Insert" && !it) [...T].slice(1).forEach((e) => e.classList.add("out"));
-    if (t === "Duck" || t === "Follow") T[0].querySelectorAll("button").forEach((b, i) => { if (i) b.style.setProperty("--c", COL[i - 1]); });
     if (t === "Duck") draw(T[3], () => { const a = v(92) ? v(93) / 127 : 0, r = 8 + norm(94) * 82; let s = `M0 12L6 12L8 ${12 + a * 78}`; for (let i = 1; i <= 20; i++) s += `L${8 + r * i / 20} ${12 + a * 78 * (1 - i / 20) ** 2}`; return s + "L100 12"; }, 92, 93, 94);
     if (t === "Drive") draw(T[3], () => { const on = v(P.DIST), g = 1 + on / 127 * 4, ty = v(95); let s = ""; for (let i = 0; i <= 80; i++) { const y0 = Math.sin(i / 80 * Math.PI * 2) * g, c = cl(y0, -1, 1), y = !on ? y0 : ty === 0 ? Math.tanh(y0) : ty === 1 ? c : ty === 2 ? 2 / Math.PI * Math.asin(Math.sin(y0 * Math.PI / 2)) : ty === 3 ? Math.round(c * 3) / 3 : y0 > 0 ? Math.tanh(y0 * 2) : Math.tanh(y0) * .55; s += `${i ? "L" : "M"}${i * 1.25} ${50 - y * 42}`; } return s; }, P.DIST, 95);
     const xy = Z.querySelector(".xy");
@@ -120,9 +139,9 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
     if (t === "Gamme") re(T[1], 25); if (t === "Accord") { re(T[0], 82, 25, 26, P.VOICE); re(T[1], 81, 25, 26, P.VOICE); }
     return Z;
   };
-  const i0 = pages.indexOf(cur) & ~1, win = pages.slice(i0, i0 + 2); let at = cur; const rows = win.map(row), two = pages[0].env || pages[0].t === "LFO"; if (two) { D.classList.add("nobar"); L.hidden = true; } if (pages[0].t === "LFO") { D.classList.add("lfo"); scope(); const T = rows[0].children; tie(117, () => T[0].classList.toggle("out", !!v(117))); tie(118, () => T[2].classList.toggle("out", !!v(118))); }      // (RATE et PHASE ne servent plus)
+  const edit = pages[0].n === 15, mod = cur.n === 4, i0 = Math.min(pages.indexOf(cur) & ~1, edit ? pages.length - 2 : 99), win = pages.slice(i0, i0 + 2); let at = cur; const rows = win.map(row), two = pages[0].env || pages[0].t === "LFO"; if (two) { D.classList.add("nobar"); L.hidden = true; } if (mod) routes(); else if (pages[0].t === "LFO") { D.classList.add("lfo"); scope(); const T = rows[0].children; tie(117, () => T[0].classList.toggle("out", !!v(117))); tie(118, () => T[2].classList.toggle("out", !!v(118))); }      // (RATE et PHASE ne servent plus)
   // dernière page seule : la deuxième ligne montre ce que règle le potard PRESETS, ou les notes jouées
-  if (win.length < 2) {
+  if (win.length < 2 && !mod) {
     const Z = el("section", "apg more"); R.append(Z);
     if (win[0].t === "Duck") {
       if (dev.dsc(DMODE)) { const e = el("div", "t pick sp", "<b>DELAY · MODE</b><small>potard PRESETS</small>"); e.style.setProperty("--n", 3); const bs = ["Mono", "Stéréo", "Ping-pong"].map((n, k) => { const b = el("button", "", n); b.onclick = () => set(DMODE, k); e.append(b); return b; }); Z.append(e); tie(DMODE, () => bs.forEach((b, k) => b.setAttribute("aria-pressed", v(DMODE) === k))); }
@@ -132,7 +151,7 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
   // --- les pages, dans l'ordre de SELECT
   L.style.setProperty("--n", pages.length); if (pages.length < 5) L.classList.add("few");
   if (!two) for (const q of pages) {
-    const w = el("div", "dc"), a = el("button", "nm", `<b>${q.t}</b>${pages.length < 5 ? "<small></small>" : ""}`), m = el("button", "mu"); a.q = q; a.onclick = () => open(q); w.append(a, m); L.append(w);
+    const w = el("div", "dc"), a = el("button", "nm", `<b>${edit ? pageName(q, dev.t[dev.sel].eng) : q.t}</b>${pages.length < 5 && !edit ? "<small></small>" : ""}`), m = el("button", "mu"); a.q = q; a.onclick = () => open(q); w.append(a, m); L.append(w); if (edit) { m.remove(); w.classList.add("one"); continue; }
     const t = dev.sel, s = SW[q.t];
     if (s) {
       const [x, def] = s, key = t + ":" + x; m.setAttribute("aria-label", `${q.t} : couper ou remettre`);

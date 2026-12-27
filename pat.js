@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Les autres onglets de Séq, sur la piste choisie : Notes (NOTES et FEEL), Motif (PATTERN et les outils de SEQ tenu),
 // Auto (AUTOMATION), Morceau (SONG et les scènes de ARP tenu).
-import { E, F, P, TOOLS, show } from "./skiff.js";
+import { E, F, FAM, P, TOOLS, show } from "./skiff.js";
 const COND = ["Toujours", "Fill", "Sauf fill", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4"], GATES = [32, 64, 95];
 const cl = (v, a, b) => Math.min(b, Math.max(a, v)), RC = { 1: "Rien à faire ici.", 2: "Fait, mais sans son automation.", 3: "Arrête la lecture d'abord.", 4: "La réserve de motifs est pleine.", 5: "Le FM-1 n'a pas pu enregistrer." };
 const mem = { pg: 0, sel: [0, 0], lane: 0, id: null, kind: 1, gum: false, edit: false, cell: [0, 0], store: false, eu: { h: 4, n: 16, r: 0 } };
@@ -38,10 +38,12 @@ export function moveNotes(steps, len, from, f, vals) {
 }
 const same = (a, b) => a === b || (a.time === b.time && a.vel === b.vel && a.flags === b.flags && a.hit === b.hit && a.acc === b.acc && (a.time === 1 || a.notes.join() === b.notes.join()) && a.more.join() === b.more.join());
 
-export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pick, col, scales, lanes, name, hits, drum }) {
+export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pick, times, level, col, scales, lanes, name, hits, drum }) {
   const t = dev.sel, len = () => dev.t[t].p[P.SLEN], S = () => dev.steps[t], offs = [], all = () => { for (let i = 0; i < len(); i++) if (!S()[i]) return false; return true; };
   area.innerHTML = foot.innerHTML = head.innerHTML = ""; foot.hidden = true; area.className = "pat p" + tab; area.style.cssText = `--c:${col[t]}`;
   const btn = (to, h, f, cls = "") => { const b = el("button", cls, h); b.onclick = f; to.append(b); return b; };
+  // au contact du doigt : Chrome avale parfois le clic qui suit un long glissé. Le clic ne sert qu'au clavier
+  const quick = (b) => { const f = b.onclick; b.onpointerdown = f; b.onclick = (ev) => { if (!ev.detail) f(); }; return b; };
   const press = (b, v) => b.setAttribute("aria-pressed", !!v);
   // deux touches pour ce qui efface
   const sure = (b, f) => { const h = b.innerHTML; let tm; b.onclick = () => { if (tm) { clearTimeout(tm); tm = null; b.innerHTML = h; b.classList.remove("ask"); f(); } else { b.textContent = "Sûr ?"; b.classList.add("ask"); tm = setTimeout(() => { tm = null; b.innerHTML = h; b.classList.remove("ask"); }, 2500); } }; return b; };
@@ -54,15 +56,15 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
   const xAt = (box, ev) => { const r = box.getBoundingClientRect(); return cl(Math.floor((ev.clientX - r.left) / r.width * 16), 0, 15); };
   let paint = () => {};
   const on = (n, f) => { dev.addEventListener(n, f); offs.push(() => dev.removeEventListener(n, f)); };
-  let raf = 0; const soon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); }; offs.push(() => cancelAnimationFrame(raf));
+  let frame = () => {}, cursor = () => {}, raf = 0; const soon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); }; offs.push(() => cancelAnimationFrame(raf));
 
   if (tab === 1) notes(); else if (tab === 2) motif(); else if (tab === 3) auto(); else song();
   function off() { offs.forEach((f) => f()); }
-  return { off, mix: soon };
+  return { off, mix: soon, frame: () => frame(), cursor: (c) => cursor(c) };
 
   // --- Notes : choisir un pas, ou glisser sur plusieurs, puis régler
   function notes() {
-    const D = drum(t), strip = el("div", "pick16"), box = el("div", "tiles"); area.append(strip, box); let cells = [], ps = [], shot = null;
+    const D = drum(t), strip = el("div", "pick16"), kh = el("div", "khead", [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")), box = el("section", "apg"), feel = el("section", "apg"); area.classList.add("arps"); area.append(strip, kh, box, feel); let cells = [], ps = [], shot = null;
     const range = () => { const r = []; for (let i = Math.min(...mem.sel); i <= Math.max(...mem.sel) && i < len(); i++) r.push(i); return r; }, lit = () => range().filter((i) => S()[i] && S()[i].time === 0 && (S()[i].notes.length || S()[i].hit)), one = () => S()[lit()[0]];
     const snap = () => { if (!all()) { shot = null; say("Lecture du motif en cours…"); return 0; } shot = { s: S().slice(0, len()), on: lit(), gate: dev.motion[t]?.ev.filter((e) => e.id === P.SGATE) || [] }; return 0; };
     const write = (n) => n.forEach((s, i) => { if (!same(s, S()[i])) dev.putStep(t, i, s); });
@@ -71,15 +73,15 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     const transpose = (n, d) => { const sc = scales[dev.t[t].p[P.SCALE]] || scales[0], u = Math.sign(d); for (; d; d -= u) do n += u; while (n > 0 && n < 128 && !sc.includes((n - dev.t[t].p[P.ROOT] + 144) % 12)); return n; };
     const none = [null], v1 = (f) => () => { const s = one(); return s ? f(s) : none; };
     if (D) {
-      const L = el("div", "lanes"); lanes.forEach((n, l) => { const b = btn(L, n, () => { mem.lane = l; paint(); }); ps.push(() => press(b, mem.lane === l)); }); box.append(L);
-      const H = el("div", "col2"), tog = (acc) => () => { const r = range(), bit = 1 << mem.lane, v = !r.every((i) => S()[i] && ((acc ? (S()[i].flags & 1 ? hits(S()[i]) : S()[i].acc) : hits(S()[i])) & bit)); if (r.some((i) => !S()[i])) return; for (const i of r) {
+      const L = el("div", "t lanes", "<b>Voie</b>"); lanes.forEach((n, l) => { const b = btn(L, n, () => { mem.lane = l; paint(); }); ps.push(() => press(b, mem.lane === l)); }); box.append(L);
+      const H = [el("div", "t col2", "<b>Coup</b>"), el("div", "t col2", "<b>Accent</b>")], tog = (acc) => () => { const r = range(), bit = 1 << mem.lane, v = !r.every((i) => S()[i] && ((acc ? (S()[i].flags & 1 ? hits(S()[i]) : S()[i].acc) : hits(S()[i])) & bit)); if (r.some((i) => !S()[i])) return; for (const i of r) {
         const s = S()[i], h = hits(s), a = s.flags & 1 ? h : s.acc, nh = acc ? h : v ? h | bit : h & ~bit; if (acc && !(h & bit)) continue; const na = (acc ? (v ? a | bit : a & ~bit) : a) & nh, m = s.time === 0 ? [...s.more] : [100, 1, 0, 0, 32, 0];
         dev.putStep(t, i, nh ? { ...s, time: 0, notes: [], hit: nh, acc: na, flags: s.time === 0 ? s.flags & ~1 : 0, vel: s.vel || 100, more: m } : { notes: [], time: 2, flags: 0, vel: 100, hit: 0, acc: 0, more: [100, 1, 0, 0, 32, 0] }); } };
-      const h = btn(H, "Coup", tog(false)), a = btn(H, "Accent", tog(true)); box.append(H); ps.push(() => { const r = range(), bit = 1 << mem.lane; press(h, r.every((i) => S()[i] && hits(S()[i]) & bit)); press(a, r.every((i) => S()[i] && (S()[i].flags & 1 ? hits(S()[i]) : S()[i].acc) & bit)); });
+      const h = btn(H[0], "", tog(false)), a = btn(H[1], "", tog(true)); box.append(...H); ps.push(() => { const r = range(), bit = 1 << mem.lane; h.textContent = lanes[mem.lane]; a.textContent = r.every((i) => S()[i] && (S()[i].flags & 1 ? hits(S()[i]) : S()[i].acc) & bit) ? "ON" : "OFF"; }); ps.push(() => { const r = range(), bit = 1 << mem.lane; press(h, r.every((i) => S()[i] && hits(S()[i]) & bit)); press(a, r.every((i) => S()[i] && (S()[i].flags & 1 ? hits(S()[i]) : S()[i].acc) & bit)); });
     } else {
       const go = (from, f, vals) => { const n = moveNotes(shot.s, len(), from, f, vals); if (n) write(n); return !!n; };
       ps.push(tile(box, "Hauteur", snap, (_, d) => { if (shot) { const k = Math.round(d * 14); go(shot.on, (i, n, l) => [i, transpose(n, k), l]); } }, v1((s) => [cl((s.notes[0] - 24) / 84, 0, 1), name(s.notes[0]) + (s.notes.length > 1 ? "+" : "")])));
-      const M = el("div", "col2 mv", "<b>Départ</b>"), mv = (d) => () => { snap(); if (!shot || !shot.on.length) return; const from = d > 0 ? [...shot.on].reverse() : shot.on; if (!go(from, (i, n, l) => [i + d, n, l], true)) return say("La place est prise juste à côté.");
+      const M = el("div", "t col2 mv", "<b>Départ</b>"), mv = (d) => () => { snap(); if (!shot || !shot.on.length) return; const from = d > 0 ? [...shot.on].reverse() : shot.on; if (!go(from, (i, n, l) => [i + d, n, l], true)) return say("La place est prise juste à côté.");
         const m = dev.motion[t]?.ev.filter((e) => shot.on.includes(e.s)) || []; for (const e of m.sort((a, b) => d * (b.s - a.s))) { dev.motionSet(t, e.s, e.id, null); dev.motionSet(t, e.s + d, e.id, e.v, e.k); } mem.sel = mem.sel.map((i) => i + d); mem.pg = Math.max(...mem.sel) >> 4; draw(); };
       btn(M, "◀", mv(-1)).setAttribute("aria-label", "Un pas plus tôt"); btn(M, "▶", mv(1)).setAttribute("aria-label", "Un pas plus tard"); box.append(M);
       ps.push(tile(box, "Longueur", () => { snap(); const v = lenVal(); return v >= 1 ? v + 2 : v * 4 - 1; }, (s, d) => {
@@ -89,25 +91,29 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     }
     ps.push(tile(box, "Force", snap, (_, d) => each((s) => { s.vel = cl(Math.round((s.vel || 96) + d * 126), 1, 127); }), v1((s) => [(s.vel || 96) / 127, s.vel || 96])));
     const c0 = () => { snap(); return one()?.more[0] ?? 100; };
-    ps.push(tile(box, "Chance", c0, (s, d) => { const v = cl(Math.round(s + d * 100), 1, 100); each((b) => { b.more[0] = v; b.more[3] = 0; }); }, v1((s) => [s.more[3] ? 0 : s.more[0] / 100, s.more[3] ? "–" : s.more[0], s.more[3] ? "" : "%"])));
-    ps.push(tile(box, "Condition", () => { snap(); return one()?.more[3] || 0; }, (s, d) => { const v = cl(Math.round(s + d * 12), 0, 11); each((b) => { if (v !== b.more[3]) b.more[0] = 100; b.more[3] = v; }); }, v1((s) => [s.more[3] / 11, COND[s.more[3]]])));
-    const R = el("div", "seg t rat", "<b>Répétition</b>"); [1, 2, 3, 4, 5].forEach((n) => { const b = btn(R, n === 5 ? "Flam" : "×" + n, () => { snap(); each((s) => { s.more[1] = n === 5 ? 1 : n; s.more[2] = +(n === 5); }); }); ps.push(() => { const s = one(); press(b, s && (s.more[2] ? 5 : s.more[1]) === n); }); }); box.append(R);
-    ps.push(tile(box, "Décalage", () => { snap(); return (one()?.more[4] ?? 32) - 32; }, (s, d) => { let v = cl(Math.round(s + d * 64), -32, 31); if (Math.abs(v) < 2) v = 0; each((b) => { b.more[4] = v + 32; }); }, v1((s) => { const v = s.more[4] - 32; return [(v + 32) / 63, v ? (v > 0 ? "+" : "") + v : "Pile", v ? "/64" : ""]; })));
-    const Y = el("div", "col2"); for (const [n, bit] of D ? [["Accent du pas", 1]] : [["Accent", 1], ["Glissé", 2]]) { const b = btn(Y, n, () => { snap(); const v = !(one()?.flags & bit); each((s) => { s.flags = v ? s.flags | bit : s.flags & ~bit; }); }); ps.push(() => press(b, one()?.flags & bit)); } box.append(Y);
+    const C = el("div", "chc"); feel.append(C); ps.push(tile(C, "Chance", c0, (s, d) => { const v = cl(Math.round(s + d * 100), 1, 100); each((b) => { b.more[0] = v; b.more[3] = 0; }); }, v1((s) => [s.more[3] ? 0 : s.more[0] / 100, s.more[3] ? "–" : s.more[0], s.more[3] ? "" : "%"])));
+    const Cb = btn(C, "", () => { const v = el("div", "over"), l = el("div", "t pick", "<b>Condition : quand le pas joue</b>"); v.dataset.k = 0; l.style.setProperty("--n", 4); COND.forEach((n, k) => { const b = btn(l, n, () => { snap(); each((s) => { if (k !== s.more[3]) s.more[0] = 100; s.more[3] = k; }); v.remove(); paint(); }); press(b, (one()?.more[3] || 0) === k); }); v.append(l); area.append(v); }, "cnd"); ps.push(() => { const k = one()?.more[3] || 0; Cb.textContent = COND[k] + " ▾"; press(Cb, k > 0); });
+    const R = el("div", "seg t rat", "<b>Répétition</b>"); [1, 2, 3, 4, 5].forEach((n) => { const b = btn(R, n === 5 ? "Flam" : "×" + n, () => { snap(); each((s) => { s.more[1] = n === 5 ? 1 : n; s.more[2] = +(n === 5); }); }); ps.push(() => { const s = one(); press(b, s && (s.more[2] ? 5 : s.more[1]) === n); }); }); feel.append(R);
+    ps.push(tile(feel, "Décalage", () => { snap(); return (one()?.more[4] ?? 32) - 32; }, (s, d) => { let v = cl(Math.round(s + d * 64), -32, 31); if (Math.abs(v) < 2) v = 0; each((b) => { b.more[4] = v + 32; }); }, v1((s) => { const v = s.more[4] - 32; return [(v + 32) / 63, v ? (v > 0 ? "+" : "") + v : "Pile", v ? "/64" : ""]; })));
+    const Y = el("div", "t col2", "<b>Type</b>"); for (const [n, bit] of D ? [["Accent du pas", 1]] : [["Accent", 1], ["Glissé", 2]]) { const b = btn(Y, n, () => { snap(); const v = !(one()?.flags & bit); each((s) => { s.flags = v ? s.flags | bit : s.flags & ~bit; }); }); ps.push(() => press(b, one()?.flags & bit)); } feel.append(Y);
+    [box, feel].forEach((z, r) => { [...z.children].forEach((e, k) => { e.dataset.k = k; }); z.setAttribute("aria-label", `Page ${r ? "FEEL" : "NOTES"} du FM-1`); z.addEventListener("pointerdown", () => { const q = FAM.SEQ.pages[r]; if (dev.loc?.page !== q) { dev.go("SEQ", q); at = r; frame(1); } }, true); });
+    let at = dev.loc?.page?.n === 43 ? 1 : 0; frame = (own) => { if (!own) at = dev.loc?.page?.n === 43 ? 1 : 0; [box, feel].forEach((z, r) => z.classList.toggle("act", r === at)); }; frame(1);
+    cursor = (c) => { if (fi !== null || c >= len() || !dev.onStep()) return; mem.sel = [c, c]; if (c >> 4 !== mem.pg) { mem.pg = c >> 4; draw(); } else paint(); };
     const draw = () => {
       head.innerHTML = ""; head.append(el("span", "hint", D ? "Touche un pas, ou glisse sur plusieurs" : "Touche un pas allumé, ou glisse sur plusieurs")); pages(() => { mem.sel = [mem.pg * 16, mem.pg * 16]; draw(); });
       strip.innerHTML = ""; cells = Array.from({ length: 16 }, (_, x) => { const c = el("div", "c" + (x >> 2 & 1 ? " alt" : "")); strip.append(c); return c; }); dev.watchSteps([0, len()], t); paint();
     };
     paint = () => { cells.forEach((c, x) => { const i = mem.pg * 16 + x, s = S()[i], o = !!s && s.time !== 2 && (s.time === 1 || s.notes.length > 0 || s.hit > 0), a = Math.min(...mem.sel), b = Math.max(...mem.sel); c.classList.toggle("on", o); c.classList.toggle("tie", o && s.time === 1); c.classList.toggle("no", i >= len()); c.classList.toggle("sel", i >= a && i <= b); c.classList.toggle("h", dev.head[t] === i); c.textContent = !o ? i + 1 : s.time === 1 ? "" : D ? "•".repeat(Math.min(3, lanes.filter((_, l) => hits(s) >> l & 1).length)) : name(s.notes[0]) + (s.notes.length > 1 ? "+" : ""); }); ps.forEach((f) => f()); };
     let fi = null; strip.onpointerdown = (ev) => { const i = mem.pg * 16 + xAt(strip, ev); if (i >= len()) return; fi = ev.pointerId; strip.setPointerCapture(fi); mem.sel = [i, i]; paint(); };
-    strip.onpointermove = (ev) => { if (ev.pointerId !== fi) return; mem.sel[1] = Math.min(len() - 1, mem.pg * 16 + xAt(strip, ev)); paint(); }; strip.onpointerup = strip.onpointercancel = () => { fi = null; };
+    strip.onpointermove = (ev) => { if (ev.pointerId !== fi) return; mem.sel[1] = Math.min(len() - 1, mem.pg * 16 + xAt(strip, ev)); paint(); }; strip.onpointerup = strip.onpointercancel = () => { if (fi !== null) dev.cursorTo(mem.sel[1]); fi = null; };
     if (mem.sel.some((i) => i >= len())) mem.sel = [0, 0]; dev.readMotion(t).catch(() => {}); on("step", (e) => { if (e.detail.t === t) soon(); }); on("motion", soon); on("head", soon); draw();
   }
 
   // --- Motif : longueur, division, swing, gate, sens ; et les outils
   function motif() {
     const D = drum(t), box = el("div", "tiles"), prev = el("div", "prev"), T = el("div", "tools"); area.append(box, prev, T); let marks = [], n0 = 0, u = null;
-    fader(box, 0, P.SLEN); pick(box, P.SDIV, 5); fader(box, 2, P.SSWING); fader(box, 3, P.SGATE); pick(box, P.DIR, 2);
+    fader(box, 0, P.SLEN); times(box, P.SDIV, ["4BAR", "2BAR", "1/1", "1/2", "1/4", "1/8", "8T", "1/16", "16T", "1/32"], 5); fader(box, 2, P.SSWING); fader(box, 3, P.SGATE); pick(box, P.DIR, 2);
+    [...box.children].forEach((e, k) => { if (k > 3) return e.style.setProperty("--c", "var(--ink)"); e.dataset.k = k; e.querySelector("b").insertAdjacentHTML("afterbegin", `<i>${k + 1}</i>`); });
     const busy = () => { T.classList.toggle("busy", dev.tooling && !dev.eu); if (u) { const e = dev.hist.past.at(-1); u.disabled = !e?.fw || e.t !== t; } }, run = async (f) => { if (dev.tooling && !dev.eu) return; if (!dev.panel) return say("Il faut Skiff 2.7 ou plus pour les outils."); try { await f(); } catch { /* câble */ } busy(); };
     const lanesRow = () => { if (!D) return; const L = el("div", "lrow"); lanes.forEach((n, l) => { const b = btn(L, n, () => { mem.lane = l; [...L.children].forEach((x, k) => press(x, k === l)); }); press(b, l === mem.lane); }); T.append(L); };
     const plain = () => {
@@ -139,7 +145,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     if (mem.id === null || !ok(mem.id)) mem.id = ids()[0];
     const draw = () => {
       head.innerHTML = ""; const o = btn(head, "", () => { const m = dev.motion[t]; dev.motionOp(t, [1, +!(m?.on)]).catch(() => {}); }); o.dataset.k = "on";
-      const k = btn(head, "", () => { mem.kind ^= 1; paint(); }); k.dataset.k = "kind"; const g = btn(head, "Gomme", () => { mem.gum = !mem.gum; paint(); }); g.dataset.k = "gum";
+      const k = quick(btn(head, "", () => { mem.kind ^= 1; paint(); })); k.dataset.k = "kind"; const g = quick(btn(head, "Gomme", () => { mem.gum = !mem.gum; paint(); })); g.dataset.k = "gum";
       sure(btn(head, "Vider ce réglage", null), () => { for (const e of M().filter((e) => e.id === mem.id)) dev.motionSet(t, e.s, e.id, null); }); sure(btn(head, "Tout vider", null), () => dev.motionClear(t).catch(() => {})); pages(draw);
       box.innerHTML = ""; bars = Array.from({ length: 16 }, (_, x) => { const b = el("div", "bar" + (x >> 2 & 1 ? " alt" : ""), "<output></output><i></i>"); box.append(b); return b; }); paint();
     };
