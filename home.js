@@ -16,12 +16,14 @@ function roll(steps, len, kit) {
   return [ev.map((e) => `<rect x="${e.s + .08}" y="${(at(e.y) + (kit ? 6 / n : 0)).toFixed(1)}" width="${Math.min(e.n, len - e.s) - .16}" height="${(h - (kit ? 12 / n : 0)).toFixed(1)}"/>`).join(""), ev.length];
 }
 
-export function buildHome(p, { dev, el, COL, drag, keys, level, pick, paint, cont, dead }) {
+export function buildHome(p, { dev, el, COL, drag, keys, level, pick, paint, cont, dead, say }) {
   const H = el("div", "ov"), on = (n, f) => { dev.addEventListener(n, f); offs.push(() => dev.removeEventListener(n, f)); }, offs = []; p.append(H);
   const rows = dev.t.map((_, i) => {
-    const r = el("div", "or", '<button class="rl"><svg preserveAspectRatio="none" aria-hidden="true"></svg><i></i><span></span></button><div class="t ol"><output></output></div><button>Muet</button><button>Solo</button>'), [b, v, m, s] = r.children;
+    const r = el("div", "or", '<button class="rl"><svg preserveAspectRatio="none" aria-hidden="true"></svg><i></i><span></span></button><div class="t ol"><output></output></div><button>Muet</button><button>Solo</button><button class="rs">Reset</button>'), [b, v, m, s, z] = r.children;
     r.style.setProperty("--c", COL[i]); b.setAttribute("aria-label", `Choisir la piste ${i + 1}`); v.setAttribute("aria-label", `Volume de la piste ${i + 1}`); m.setAttribute("aria-label", `Muet, piste ${i + 1}`); s.setAttribute("aria-label", `Solo, piste ${i + 1}`);
     b.onclick = () => { if (dev.sel !== i) dev.select(i).catch(() => {}); }; m.onclick = () => dev.toggle(i).catch(() => {}); s.onclick = () => dev.solo(i).catch(() => {});
+    // Reset : recharge le preset de la piste choisie, tel qu'enregistré. Sur une autre ligne, le premier appui la choisit seulement
+    z.setAttribute("aria-label", `Remettre le preset d'origine, piste ${i + 1}`); z.onclick = () => { if (dev.sel !== i) return dev.select(i).catch(() => {}); if (!dev.lrun) dev.pickSound(dev.sound()).then((m) => say(m || "Preset remis comme à l'origine. Annuler ramène tes réglages."), () => {}); };
     drag(v, () => dev.t[i].p[0], (a, dx) => { dev.level(i, a + dx * 127); mix(); }); keys(v, (x, y) => { dev.level(i, dev.t[i].p[0] + x + y); mix(); }); H.append(r); return { r, b, v, m, s, sig: "" };
   });
   const len = (i) => Math.max(1, dev.t[i].p[P.SLEN]);

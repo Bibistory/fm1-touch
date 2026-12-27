@@ -39,7 +39,7 @@ export const FAM = {
     { t: "Reverb", n: 7, ids: [36, G + 24, G + 8, G + 9] }, { t: "Drive", n: 8, ids: [33, 95, 96, null] }, { t: "Insert", n: 9, ids: [121, 122, 123, 124], extra: 125 },
     { t: "Slicer", n: 10, ids: [45, 46, 47, 48] }, { t: "Duck", n: 11, ids: [92, 93, 94, null] }] },
   SCL: { btn: B.SCL, pages: [{ t: "Gamme", n: 12, ids: [25, 26, 27, 28], on: mel }, { t: "Accord", n: 13, ids: [81, 82, 138, 139], on: mel }, { t: "Follow", n: 14, ids: [135, 136, 137, null], on: mel }] },
-  EDIT: { btn: B.EDIT, pages: [{ t: "Moteur 1", n: 15, ids: [E, E + 1, E + 2, E + 3] }, { t: "Moteur 2", n: 16, ids: [E + 4, E + 5, E + 6, E + 7] },
+  EDIT: { btn: B.EDIT, pages: [{ t: "Engine 1", n: 15, ids: [E, E + 1, E + 2, E + 3] }, { t: "Engine 2", n: 16, ids: [E + 4, E + 5, E + 6, E + 7] },
     { t: "Opérateur", n: 17, w: 5, ids: NONE, unit: 1, on: (e) => e.sheets }, { t: "Tous les OP", n: 18, w: 5, ids: NONE, unit: 1, on: (e) => e.sheets },
     { t: "Voies", n: 19, ids: NONE, dyn: (d) => [null, LANE.lvl + d.lane, LANE.tune + d.lane, LANE.decay + d.lane], on: (e) => e.lanes === 2 }, { t: "Son", n: 20, w: 4, ids: NONE, unit: 1, on: (e) => e.sheet },
     { t: "Mix voies", n: 21, ids: NONE, dyn: (d) => [null, LANE.lvl + d.lane, LANE.pan + d.lane, null], on: (e) => e.lanes }, { t: "Tranches", n: 22, ids: NONE, unit: 1, on: (e) => e.slices }, { t: "Samples", n: 23, ids: NONE, unit: 1, on: (e) => e.usr },
@@ -57,8 +57,8 @@ export const pageName = (p, eng) => p.n === 15 || p.n === 16 ? EDITS[eng]?.[p.n 
 // les pistes en couleurs froides : violet, rose, jaune et orange sont réservés aux potards 1 à 4 (style.css --k1 à --k4)
 export const COL = ["#4c9bff", "#8bdc65", "#35d0e6", "#a9bccb", "#2fbf87", "#c3e8f2"];
 // nom court, bouton du FM-1, dessin ; dans l'ordre des boutons de la machine
-export const ZONES = [["Main", null, "M5 3v8M5 16v5M12 3v3M12 11v10M19 3v11M19 19v2M2.500 13.500h5M9.500 8.500h5M16.500 16.500h5"], ["FX", "FX", "M3 20V5M8.500 20V9M14 20v-7M19.500 20v-3"], ["Chords", "SCL", "M4 19h16M4 12h16M4 5h16"],
-  ["Env", "ENV", "M2 20 7 4l4 7h6l5 9"], ["LFO", "LFO", "M2 12c3-11 7-11 10 0s7 11 10 0"], ["Moteur", "EDIT", "M2 12h3l2.500-7 4 14 4-14 2.500 7h4"]];
+export const ZONES = [["Home", null, "M5 3v8M5 16v5M12 3v3M12 11v10M19 3v11M19 19v2M2.500 13.500h5M9.500 8.500h5M16.500 16.500h5"], ["FX", "FX", "M3 20V5M8.500 20V9M14 20v-7M19.500 20v-3"], ["Scale", "SCL", "M4 19h16M4 12h16M4 5h16"],
+  ["Env", "ENV", "M2 20 7 4l4 7h6l5 9"], ["LFO", "LFO", "M2 12c3-11 7-11 10 0s7 11 10 0"], ["Engine", "EDIT", "M2 12h3l2.500-7 4 14 4-14 2.500 7h4"]];
 // les moteurs, dans l'ordre du FM-1 (engines.c)
 export const ENG_ORDER = [0, 12, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 10, 14];
 // ce qu'un son garde de la piste quand on en charge un autre (params.c param_kept)

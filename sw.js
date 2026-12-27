@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Réseau d'abord (la dernière version), copie locale sans réseau.
-const N = "fm1-13", A = ["./", "index.html", "style.css", "app.js", "seq.js", "pat.js", "deck.js", "sound.js", "home.js", "hist.js", "device.js", "midi.js", "skiff.js", "tables.js", "manifest.webmanifest", "icon-192.png", "BarlowCondensed-Medium.ttf", "BarlowCondensed-Bold.ttf"];
+const N = "fm1-14", A = ["./", "index.html", "style.css", "app.js", "seq.js", "pat.js", "deck.js", "sound.js", "home.js", "hist.js", "device.js", "midi.js", "skiff.js", "tables.js", "manifest.webmanifest", "icon-192.png", "BarlowCondensed-Medium.ttf", "BarlowCondensed-Bold.ttf"];
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(N).then((c) => c.addAll(A))); });
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.startsWith("fm1-") && x !== N).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {

@@ -134,8 +134,7 @@ nav button:disabled{opacity:.3}
 .strips{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;min-height:0}.strip{border-radius:12px;padding:4px}.strip.sel{box-shadow:inset 0 0 0 3px var(--ink)}.strip .hot,#mix .khead .hot{outline:3px solid var(--c);outline-offset:-3px}#mix .t.off{opacity:.25}
 .rc[hidden]{display:none}#mix .pick:not(.rate) button{font-size:17px}
 /* Main : le son sur une ligne, les six pistes, les quatre réglages */
-#pg{position:relative}#pg.ess{grid-template-columns:minmax(0,1fr);grid-template-rows:34px minmax(0,1fr) 84px;gap:6px}#pg.ess #tabs{display:none}
-.snd{display:grid;grid-template-columns:140px 44px minmax(0,1fr) 44px;gap:4px}.snd button{min-height:0;padding:0 10px;font-size:15px;color:var(--dim)}.snd .ty,.snd .pr{color:var(--ink);text-align:left;white-space:nowrap;font-size:17px}.snd span{display:flex;align-items:center;gap:7px}.snd .ic{width:19px;height:19px;color:var(--c)}.snd .pr{display:flex;align-items:center;justify-content:space-between}.snd small{font-size:14px;font-weight:500;color:var(--dim)}
+#pg{position:relative}#pg.ess{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 92px;gap:6px}#pg.ess #tabs{display:none}
 .ov{display:grid;grid-template-rows:repeat(6,minmax(0,1fr));gap:4px;min-height:0}.or{display:grid;grid-template-columns:minmax(0,1fr) 96px 56px 56px;gap:4px;min-height:0}.or button{min-height:0;padding:0;font-size:15px}
 .rl{position:relative;overflow:hidden;background:#181818;border-left:5px solid var(--c)!important;border-radius:6px}.rl svg{position:absolute;inset:3px 2px;width:calc(100% - 4px);height:calc(100% - 6px)}.rl rect{fill:var(--c)}.rl i{position:absolute;top:0;bottom:0;left:calc(2px + var(--h)*(100% - 4px)/var(--n));width:max(4px,calc((100% - 4px)/var(--n)));background:#f6f4ec55}.rl span{position:absolute;left:10px;top:50%;translate:0 -50%;font-size:14px;color:var(--dim)}
 .or.sel .rl{background:color-mix(in srgb,var(--c) 26%,#111);box-shadow:inset 0 0 0 2px var(--c)}.or.off .rl svg,.or.off .ol{opacity:.3}.or [aria-pressed=true]{background:var(--c);color:#0b0d0c}.or .wait{animation:w .3s steps(2) infinite}
@@ -173,3 +172,17 @@ nav button:disabled{opacity:.3}
 .p2 .rate small{position:absolute;right:10px;top:8px;font-size:15px}.deck .ln8 button{font-size:14px!important;line-height:1}
 /* Jeu : au repos, un effet porte la couleur de sa piste ; tenu, sa barre montre le dosage */
 .col .fx:not(.on)::before{transform:none}.col .fx b{color:#0b0d0c}
+/* La barre du haut : Séq et Arp, les commandes de lecture, puis Punch FX et Mix à part. Home, FX, Scale… restent à gauche partout */
+header{gap:5px}.ctl,.opt{display:flex;gap:4px;align-items:center}.ctl{margin:0 auto}.opt{margin-right:auto}.ctl button,.opt button{min-height:40px}#un{margin:0}#play{margin-left:8px;flex-basis:54px}#un,#re{flex-basis:44px;min-width:44px}
+#rec{width:70px;flex:none;padding:0;white-space:nowrap;font-size:16px;color:#ff5a5a}#rec[aria-pressed=true]{background:#e5383b;color:#fff}#met{width:42px;padding:0;display:grid;place-items:center;flex:none}
+#m1{flex:0 0 58px;white-space:normal;line-height:1.02;font-size:16px}#m3{flex:0 0 58px;margin-left:12px;box-shadow:inset 0 0 0 2px var(--dim)}#m3[aria-pressed=true]{box-shadow:none}
+.side{position:relative}.side .lab{grid-template-columns:54px 54px 54px}.side .lab .mu{grid-column:3}.side nav{position:absolute;left:58px;top:0;bottom:0;width:54px}#seq,#arp{grid-template-columns:170px minmax(0,1fr)}
+#jeu{grid-template-columns:54px minmax(0,1.3fr) minmax(0,1fr)}#mix{grid-template-columns:54px minmax(0,1fr);gap:6px 8px}#mix nav{grid-row:1/-1}
+.three{display:grid;grid-template-columns:1fr 1fr 62px;gap:4px}#keep{width:auto;min-height:0;padding:0 2px;font-size:14px;line-height:1.05;white-space:normal}
+/* le son de la piste choisie, dans la barre : moteur puis preset ; il prend la place libre */
+main{position:relative}#snd{flex:1 1 100px;min-width:100px;min-height:44px;padding:2px 8px 2px 10px;display:grid;align-content:center;gap:1px;text-align:left;box-shadow:inset 4px 0 0 var(--c);line-height:1.1}
+#snd span{display:flex;align-items:center;gap:5px;color:var(--c);font-size:14px;white-space:nowrap}#snd i{font-style:normal}#snd .ic{width:15px;height:15px;flex:none}#snd b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctl,.opt{margin:0}.ctl{margin-left:6px}.ctl button{min-height:44px}.opt button{width:54px;min-height:44px;font-size:13px;padding:0 2px}#m2,#m4{flex:0 0 46px}#un,#re{flex-basis:40px;min-width:40px}#play{flex-basis:48px;margin-left:4px}#rec{width:64px;font-size:15px}#met{width:40px}#m1{flex-basis:50px}#m3{flex-basis:48px;margin-left:8px}
+.sh .pd{min-width:56px}
+.or{grid-template-columns:minmax(0,1fr) 90px 50px 50px 54px}.or:not(.sel) .rs{opacity:.35}
+header{gap:4px}.ctl,.opt{flex:none}.ctl{margin-left:4px}.opt{min-width:54px}#play{margin-left:2px}#m3{margin-left:6px}

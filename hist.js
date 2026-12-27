@@ -35,7 +35,7 @@ export class Hist {
   // un son chargé. Les essais à la suite sur une piste ne font qu'une entrée : annuler revient au son d'avant la recherche
   sound(t, from, to) {
     if (this.busy) return; const k = "son" + t, is = (a, b) => a.eng === b.eng && a.preset === b.preset && a.slot === b.slot, e = this.past.at(-1);
-    if (e?.k === k && is(e.snd.to, from)) { e.snd.to = to; this.next = []; } else if (!is(from, to)) this.push({ k, name: "le son", fw: true, t, at: 0, ops: new Map([[0, { t, from: 0, to: 1 }]]), snd: { from, to } });
+    if (e?.k === k && is(e.snd.to, from)) { e.snd.to = to; this.next = []; } else if (!is(from, to) || from.p.some((v, i) => !kept(i) && v !== to.p[i]) || (from.m?.ev.length || 0) !== (to.m?.ev.length || 0)) this.push({ k, name: "le son", fw: true, t, at: 0, ops: new Map([[0, { t, from: 0, to: 1 }]]), snd: { from, to } });
     this.dev.emit("hist");
   }
   // les pistes armées pendant la lecture : une prise, du départ à l'arrêt. a : bits des pistes qui enregistrent
