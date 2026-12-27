@@ -106,7 +106,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     on("knob", ({ detail: { k } }) => { if (k > 3) return; hot(secs[F].querySelector(`[data-k="${k}"]`)); hot(kh.children[k + 1]); if (F) { mem.fk = k; soon(); } });
     // sur FEEL, la ligne des pas montre ce que le dernier potard a changé
     tag = (i) => { const s = S()[i]; if (!F || !s || s.time !== 0 || !(s.notes.length || s.hit)) return null; const m = s.more; return [m[3] ? COND[m[3]] : m[0] < 100 ? m[0] : null, m[2] ? "Flam" : m[1] > 1 ? "×" + m[1] : null, m[4] === 32 ? null : (m[4] > 32 ? "+" : "") + (m[4] - 32), [null, "ACC", "SLD", "A+S"][s.flags & 3]][mem.fk]; };
-    cursor = (c) => { if (c >= len() || !dev.onStep()) return; mem.sel = [c, c]; if (c >> 4 !== mem.pg) { mem.pg = c >> 4; grid.page(); } else paint(); };
+    cursor = (c) => { if (c >= len() || !dev.onStep() || c >> 4 !== mem.pg && performance.now() - (mem.held || -1e4) < 1200) return; mem.sel = [c, c]; if (c >> 4 !== mem.pg) { mem.pg = c >> 4; grid.page(); } else paint(); };
     paint = () => { grid.marks(); ps.forEach((f) => f()); };
     if (mem.sel.some((i) => i >= len())) mem.sel = [0, 0]; dev.readMotion(t).catch(() => {}); on("step", (e) => { if (e.detail.t === t) soon(); }); on("motion", soon); front(F);
   }

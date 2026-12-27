@@ -78,7 +78,7 @@ export class Device extends EventTarget {
     this.mute[i] = !!t.p[P.MUTE];
   }
   async dumpSel() {
-    const a = await this.link.ask(C.TRACK); this.sel = a[0];
+    const a = await this.link.ask(C.TRACK); this.toTrack(a[0]);
     const d = await this.link.ask(C.DUMP); this.g = []; for (let k = 0; k < this.gc; k++) this.g.push(rd(d, 2 + 2 * (this.pc + k))); return a;
   }
   async readEngine() {
@@ -128,7 +128,7 @@ export class Device extends EventTarget {
   }
   // l'historique remet un son : le preset, puis ce qui avait été retouché
   async restore(t, s) {
-    if (this.sel !== t) { await this.link.ask(C.TRACK, [t]); this.sel = t; }
+    if (this.sel !== t) { await this.link.ask(C.TRACK, [t]); this.toTrack(t); }
     if (!await this.put1(s) && s.slot !== undefined) await this.put1({ eng: s.eng, preset: s.preset }); this.user[t] = s.slot; await this.dumpTrack(t);
     await Promise.all(s.p.map((v, i) => kept(i) || v === this.t[t].p[i] ? null : this.send(t, i, v)));
     if (s.f && s.eng === 12) { this.fm[t] = s.f; await this.fmSend(t); }
@@ -178,7 +178,7 @@ export class Device extends EventTarget {
     this.t[t].p[id] = v; const p = this.send(t, id, v); if (t !== this.sel) return; this.emit("changed", { x: id >= this.pe ? E + id - this.pe : id }); if (id === P.ITYPE) p.then(() => this.readInsert()).then(() => this.emit("page"), () => {}); if (id === this.pe + 7) p.then(() => this.fmLater(1));
   }
   level(t, v) { v = Math.max(0, Math.min(127, Math.round(v))); if (v !== this.t[t].p[0]) { this.hist.add({ t, id: 0, from: this.t[t].p[0], to: v }); this.t[t].p[0] = v; this.send(t, 0, v); } }
-  async select(t) { await this.lrun?.catch(() => {}); await this.link.ask(C.TRACK, [t]); this.sel = t; await this.refresh(); }
+  async select(t) { await this.lrun?.catch(() => {}); await this.link.ask(C.TRACK, [t]); this.toTrack(t); await this.refresh(); }
   // loaded : le FM-1 annonce un son chargé (à ses potards, ou un projet entier)
   async refresh(loaded) {
     const s0 = this.sel, own = this.lrun || this.hist.busy || this.tooling, before = this.shot(s0), old = this.t.map((x) => x.eng + ":" + x.preset), a = await this.dumpSel(), t = this.sel;
@@ -492,13 +492,15 @@ export class Device extends EventTarget {
   // --- la page, confirmée par le FM-1. Une fois par seconde, le miroir d'écran envoie une empreinte (cast.c cast_hash) :
   // (piste | page << 4 | accueil << 12 | menu << 14 | couche << 16 | pas << 24) * 31^7 + le reste, qui ne dépend que de la
   // musique. Tant qu'elle n'a pas changé, la différence avec une empreinte prise sur une page connue donne la page exacte.
+  // changer de piste remet le curseur du FM-1 au pas 1 (ui.c track_select)
+  toTrack(t) { if (t !== this.sel) { this.sel = t; this.cur = 0; this.hr = null; } }
   hr = null; cur = 0;                         // hr : ce reste. cur : le pas choisi sur le FM-1 (NOTES, FEEL)
   check(h) {
     if (this.nav || this.mrun || this.ms?.down || this.tooling || !/2\.8/.test(this.version)) return; const now = performance.now();
     if (this.hr !== null) {
       const x = Math.imul(h - this.hr | 0, INV) >>> 0, n = x >>> 4 & 255, home = x >>> 12 & 3, menu = x >>> 14 & 3, layer = x >>> 16 & 255;
       if ((x & 15) === this.sel && n < NPAGES && home < 2 && menu < 3 && layer < 16 && x >>> 24 < 64) {
-        if (!menu && !layer) this.truth(n, !!home, x >>> 24);
+        if (x >>> 24 >= Math.max(1, this.t[this.sel].p[P.SLEN])) this.hr = null; else if (!menu && !layer) this.truth(n, !!home, x >>> 24);
         return;
       }
     }
