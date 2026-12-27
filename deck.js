@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Son > Effets et Accords, comme l'écran Arp : une ligne par page du FM-1, une colonne par potard, le cadre sur la page que
 // les potards contrôlent. En haut, toutes les pages dans l'ordre de SELECT, chacune avec son interrupteur. D'après params.c, slicer.c, chord.c, duck.c.
-import { E, EDEST, F, G, LDEST, P, ROUTES, freeRoutes, idsOf, pageName, show } from "./skiff.js";
+import { E, EDEST, F, FM, G, LDEST, P, ROUTES, freeRoutes, idsOf, pageName, show } from "./skiff.js";
+import { algPic, buildFm } from "./fm.js";
+import { I, RATIOS } from "./fm6.js";
 import { LFO_HZ_X100, TIME_MS_X10 } from "./tables.js";
 const DMODE = G + 27, LANES = ["KICK", "SNARE", "CLAP", "CL HAT", "OP HAT", "TOM", "RIM", "BELL"];
 const SL_PAT = [0x5555, 0xB6DB, 0x5249, 0xB777, 0x6D6D, 0x0F0F, 0x1111, 0x54A5, 0x5333, 0xA929, 0xAAFF, 0xD501, 0xAAAA, 0xAB6B, 0xBB5D, 0x7597];
@@ -50,7 +52,7 @@ const WN = ["Sinus", "Triangle", "Scie", "Carré", "Hasard"], amt = {};
 export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, level, env, paint, norm, put, cont, dead, say, flat, pages, cur, open }) {
   const set = (x, v) => { dev.set(x, v); paint.get(x)?.(); }, tie = (x, f) => { const o = paint.get(x); paint.set(x, () => { o?.(); f(); }); f(); };
   const txt = (x) => show(dev.dsc(x), dev.val(x)).join(" ").trim(), v = (x) => dev.val(x);
-  const D = el("div", "deck"), L = el("div", "dl"), R = el("div", "arps"); D.append(L, R); root.append(D);
+  const fm6 = pages.some((q) => q.fm); let fmPic = () => {}; const D = el("div", "deck"), L = el("div", "dl"), R = el("div", "arps"); D.append(L, R); root.append(D);
   R.append(el("div", "khead", [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")));
   const chord = () => chordOf(v(81), v(82), v(25), v(26), 60 + v(25)), one = () => v(P.VOICE) && !v(P.AMODE);
   const notes = () => { const c = chord(); return c ? new Set((one() ? [0] : c.iv).map((i) => c.r + i - 48)) : new Set(); };
@@ -92,8 +94,17 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
     ROUTES.forEach((_, r) => { const b = el("button", ""); b.setAttribute("aria-pressed", dev.route === r); b.onclick = () => dev.pickTo("route", r).catch(() => {}); Z.append(b); const x = rt(r)[2], f = () => { const [s, d] = rt(r), on = v(x) && s !== "OFF" && d !== "OFF"; b.innerHTML = `<b>${r + 1}</b>${s === "OFF" && d === "OFF" ? "libre" : `${s} → ${d}`}<em>${on ? txt(x) : "–"}</em>`; b.classList.toggle("dim", !on); }; for (const y of ROUTES[r].length > 1 ? [x] : [x - 2, x - 1, x]) tie(y, f); });
     const b = el("button", "bk", "◀ LFO"); b.onclick = () => open(pages[0]); Z.append(b);
   };
-  const HINT = { 17: "un opérateur : ses niveaux, son accord, son enveloppe", 18: "les six opérateurs côte à côte", 20: "le son de chaque voie du kit", 22: "où la boucle est découpée", 23: "le niveau de chaque sample" };
+  const HINT = { 20: "le son de chaque voie du kit", 22: "où la boucle est découpée", 23: "le niveau de chaque sample" };
 
+  // FM6 : une case du patch. RATIO et ALGO à flèches, les formes en boutons, le reste en niveaux
+  const pics = (o) => o.querySelectorAll("button").forEach((b, i) => { b.classList.add("ap"); b.innerHTML = i ? `<span>${i}</span>${algPic(i - 1, { mini: 1 })}` : "PATCH"; });
+  const FW = ["M0 85L50 15L100 85", "M0 15L100 85V15", "M0 85L100 15V85", "M0 85V15H50V85H100V15", "M0 50C18 0 32 0 50 50S82 100 100 50", "M0 60H20V20H40V80H60V35H80V65H100"];
+  const fmCard = (Z, x, d) => {
+    const i = x - FM; if (i < 126 && i % 21 === I.FC) return long(Z, x, 6, D, { names: RATIOS });
+    if (i === I.AL) { long(Z, x, 8, D); const b = Z.lastChild.querySelectorAll("button"); b[1].remove(); return Z.lastChild.classList.add("two2"); }
+    if (d.names.length) { pick(Z, x, d.names.length > 2 ? d.names.length : 2); const e = Z.lastChild; e.classList.add("fn"); if (d.names.length === 6) e.querySelectorAll("button").forEach((b, k) => { b.setAttribute("aria-label", d.names[k]); b.innerHTML = svg; b.querySelector("path").setAttribute("d", FW[k]); e.classList.add("wv"); }); return; }
+    level(Z, x, d.marks);
+  };
   const row = (q) => {
     const Z = el("section", "apg"), t = q.t; Z.setAttribute("aria-label", `Page ${t} du FM-1`); R.append(Z); Z.addEventListener("pointerdown", () => { if (q !== at) open(q); }, true); const ids = idsOf(q, dev);
     if (q.unit) { Z.append(el("div", "t unit", `<b>${q.t}</b><p>Page ouverte sur le FM-1 : ${HINT[q.n]}. Ses valeurs se lisent sur son écran, l'app ne les reçoit pas encore.</p>`)); return Z; }
@@ -103,7 +114,9 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
     }
     for (let k = 0; k < 4; k++) {
       const x = ids[k], d = x === null ? null : dev.dsc(x), n0 = Z.children.length, kit = q.n === 19 || q.n === 21;
-      if (kit && !k) pickK(Z, "lane", LANES, 4, "VOIE"); else if (kit && x !== null) level(Z, x, marks(x, d), ["", "LEVEL", q.n === 19 ? "TUNE" : "PAN", "DECAY"][k]);
+      if (q.fm) { if (d) fmCard(Z, x, d); else Z.append(el("div", "t nil")); }
+      else if (fm6 && x === E) long(Z, x, 8, D, { names: ["PATCH", ...Array.from({ length: 32 }, (_, i) => String(i + 1))], dress: pics });
+      else if (kit && !k) pickK(Z, "lane", LANES, 4, "VOIE"); else if (kit && x !== null) level(Z, x, marks(x, d), ["", "LEVEL", q.n === 19 ? "TUNE" : "PAN", "DECAY"][k]);
       else if (q.n === 4 && !k) { const e = el("div", "t step", `<b>ROUTE</b><small>${dev.route + 1} / 11</small><div class="now"><output>${dev.route + 1}</output></div><button aria-label="Liaison précédente">◀</button><button aria-label="Liaison suivante">▶</button>`), [a, b] = e.querySelectorAll("button"); a.disabled = !dev.route; b.disabled = dev.route > 9; a.onclick = () => dev.pickTo("route", dev.route - 1).catch(() => {}); b.onclick = () => dev.pickTo("route", dev.route + 1).catch(() => {}); e.classList.add("two2"); Z.append(e); }
       else if (q.n === 4 && k < 3 && x === null) fixed(Z, ["", "SOURCE", "DEST"][k], rt(dev.route)[k - 1]);
       else if (q.n === 4 && k < 3) long(Z, x, k === 1 ? 4 : 6, D, { label: ["", "SOURCE", "DEST"][k], names: k === 2 ? dst() : undefined });
@@ -139,9 +152,10 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
     if (t === "Gamme") re(T[1], 25); if (t === "Accord") { re(T[0], 82, 25, 26, P.VOICE); re(T[1], 81, 25, 26, P.VOICE); }
     return Z;
   };
-  const edit = pages[0].n === 15, mod = cur.n === 4, i0 = Math.min(pages.indexOf(cur) & ~1, edit ? pages.length - 2 : 99), win = pages.slice(i0, i0 + 2); let at = cur; const rows = win.map(row), two = pages[0].env || pages[0].t === "LFO"; if (two) { D.classList.add("nobar"); L.hidden = true; } if (mod) routes(); else if (pages[0].t === "LFO") { D.classList.add("lfo"); scope(); const T = rows[0].children; tie(117, () => T[0].classList.toggle("out", !!v(117))); tie(118, () => T[2].classList.toggle("out", !!v(118))); }      // (RATE et PHASE ne servent plus)
+  const edit = pages[0].n === 15, mod = cur.n === 4, i0 = Math.min(pages.indexOf(cur) & ~1, edit ? pages.length - 2 : 99), grp = (q) => q.n < 17 ? "ma" : q.g || "vo", win = fm6 ? pages.filter((q) => grp(q) === grp(cur)) : pages.slice(i0, i0 + 2); let at = cur; const rows = win.map(row), two = pages[0].env || pages[0].t === "LFO"; if (two) { D.classList.add("nobar"); L.hidden = true; } if (mod) routes(); else if (pages[0].t === "LFO") { D.classList.add("lfo"); scope(); const T = rows[0].children; tie(117, () => T[0].classList.toggle("out", !!v(117))); tie(118, () => T[2].classList.toggle("out", !!v(118))); }      // (RATE et PHASE ne servent plus)
   // dernière page seule : la deuxième ligne montre ce que règle le potard PRESETS, ou les notes jouées
-  if (win.length < 2 && !mod) {
+  if (fm6 && win[0].n < 19) { R.classList.add("fm", "r" + win.length); fmPic = buildFm(R, { dev, el, drag, paint, g: win[0].g || null, active: () => at, open: (t, same) => { const q = pages.find((p) => p.t === t); if (!same || q !== at) open(q); } }); }
+  else if (win.length < 2 && !mod) {
     const Z = el("section", "apg more"); R.append(Z);
     if (win[0].t === "Duck") {
       if (dev.dsc(DMODE)) { const e = el("div", "t pick sp", "<b>DELAY · MODE</b><small>potard PRESETS</small>"); e.style.setProperty("--n", 3); const bs = ["Mono", "Stéréo", "Ping-pong"].map((n, k) => { const b = el("button", "", n); b.onclick = () => set(DMODE, k); e.append(b); return b; }); Z.append(e); tie(DMODE, () => bs.forEach((b, k) => b.setAttribute("aria-pressed", v(DMODE) === k))); }
@@ -149,8 +163,11 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
     } else { const e = el("div", "t all4", "<b></b><div></div>"); Z.append(e); const f = () => { const c = chord(), n = notes(); e.firstChild.textContent = c ? `ACCORD ${chordName(c.r, c.m)}${one() ? " · voix mono, une note" : ""}` : `GAMME ${NOTE[v(25)]} ${txt(26)}`; e.lastChild.innerHTML = kbd(36, c ? (i) => n.has(i) : (i) => SCALE[v(26)] >> ((i - v(25) + 12) % 12) & 1, c ? c.r : v(25)); }; [25, 26, 81, 82].forEach((x) => tie(x, f)); }
   }
   // --- les pages, dans l'ordre de SELECT
-  L.style.setProperty("--n", pages.length); if (pages.length < 5) L.classList.add("few");
-  if (!two) for (const q of pages) {
+  if (fm6) {                                 // un onglet par écran : deux fenêtres du FM-1 à la fois
+    const T = [["ma", "Macros"], ["to", "Tone"], ["en", "Env"], ["ke", "Keys"], ["al", "Algo"], ["pi", "Pitch"], ["lf", "LFO"], ["vo", "Voix"]]; L.style.setProperty("--n", T.length);
+    for (const [k, n] of T) { const w = el("div", "dc one"), a = el("button", "nm", `<b>${n}</b>`); a.qs = pages.filter((q) => grp(q) === k); a.onclick = () => { if (!a.qs.includes(at)) open(a.qs[0]); }; w.append(a); L.append(w); }
+  } else L.style.setProperty("--n", pages.length); if (pages.length < 5) L.classList.add("few");
+  if (!two && !fm6) for (const q of pages) {
     const w = el("div", "dc"), a = el("button", "nm", `<b>${edit ? pageName(q, dev.t[dev.sel].eng) : q.t}</b>${pages.length < 5 && !edit ? "<small></small>" : ""}`), m = el("button", "mu"); a.q = q; a.onclick = () => open(q); w.append(a, m); L.append(w); if (edit) { m.remove(); w.classList.add("one"); continue; }
     const t = dev.sel, s = SW[q.t];
     if (s) {
@@ -164,6 +181,6 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
     }
     if (pages.length < 5) { const f = () => { a.lastChild.textContent = q.ids.filter((x) => x !== null).map((x) => x === 25 ? NOTE[dev.val(x)] : txt(x)).join(" · "); }; q.ids.forEach((x) => x !== null && tie(x, f)); }
   }
-  const frame = (q) => { if (!win.includes(q)) return false; if (q !== at) D.querySelector(".over")?.remove(); at = q; rows.forEach((r, i) => r.classList.toggle("act", win[i] === q)); L.querySelectorAll(".nm").forEach((b) => b.setAttribute("aria-pressed", b.q === q)); return true; };
+  const frame = (q) => { if (!win.includes(q)) return false; if (q !== at) D.querySelector(".over")?.remove(); at = q; rows.forEach((r, i) => r.classList.toggle("act", win[i] === q)); L.querySelectorAll(".nm").forEach((b) => b.setAttribute("aria-pressed", b.qs ? b.qs.includes(q) : b.q === q)); fmPic(); return true; };
   frame(cur); return frame;
 }

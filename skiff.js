@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Ce que l'app sait de Skiff : ses pages, ses moteurs, ses effets. D'après firmware/src/params.c, ui.c, perform.c.
+import { WIN, at as opAt } from "./fm6.js";
 import { TIME_MS_X10, LFO_HZ_X100, CUTOFF_HZ } from "./tables.js";
 export const F = { INT: 0, PCT: 1, BIPCT: 2, TIME: 3, HZ: 4, CUT: 5, DB: 6, SEMI: 7, ENUM: 8, BPM: 9, NOTE: 10, ONOFF: 11, ST16: 14, SHAPE: 15 };
 export const G = 1000;                      // un id global g s'écrit G + g
+export const FM = 3000;                     // un octet n du patch FM6 s'écrit FM + n (fm6.js)
 export const E = 2000;                      // un paramètre moteur n s'écrit E + n
 export const P = { LEVEL: 0, DIST: 33, CHOR: 34, DLY: 35, REV: 36, PAN: 39, MUTE: 40, STRUM: 138, ROOT: 25, SCALE: 26, SLEN: 29, SDIV: 30, SSWING: 31, SGATE: 32, AMODE: 17, ARATE: 18, AOCT: 19, AGATE: 20, ASWING: 21, APROB: 22, AHOLD: 23, AORDER: 24, GLIDE: 38, VOICE: 37, DIR: 91, SLCR: 45, SLPAT: 46, SLRATE: 47, SLDEPTH: 48, ITYPE: 121, IA: 122, IB: 123, IC: 124, IMIX: 125 };
 export const B = { FX: 0, SCL: 1, ENV: 2, LFO: 3, EDIT: 4, GLO: 5, HOME: 6, SAVE: 7, ARP: 8, SEQ: 9, OCTDN: 12, OCTUP: 13 };
@@ -17,7 +19,7 @@ export const ENG = {
   5: e([0, 4, 5, 2], null, ["filtre", "echo", "gate"]), 6: e([5, 6, 7, 1], 5, ["filtre", "echo", "stutter"]),
   7: e([0, 4, 6, 7], null, ["filtre", "disto", "reverb"]), 8: e([1, 2, 3, 5], null, ["filtre", "gate", "reverb"]),
   9: e([1, 2, 3, 4], null, ["filtre", "echo", "reverb"]), 10: e([1, 2, 3, 4], null, ["crush", "stutter", "reverb"], { oneshot: 1, lanes: 2 }),
-  11: e([2, 3, 1, "R"], 2, ["filtre", "echo", "gate"]), 12: e([2, 3, 4, 7], null, ["filtre", "echo", "reverb"], { ownenv: 1, sheets: 10 }),
+  11: e([2, 3, 1, "R"], 2, ["filtre", "echo", "gate"]), 12: e([2, 3, 4, 7], null, ["filtre", "echo", "reverb"], { ownenv: 1, sheets: 1 }),
   13: e([0, 1, 3, 6], 7, ["filtre", "stutter", "echo"], { slices: 1 }), 14: e([0, 1, 2, 3], null, ["crush", "echo", "stutter"], { oneshot: 1, lanes: 1, sheet: 1 }),
 };
 export const engOf = (n) => ENG[n] || ENG[0];
@@ -31,6 +33,9 @@ export const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stro
 const mel = (e) => !e.oneshot, env = (e) => !e.oneshot && !e.ownenv, NONE = [null, null, null, null];
 export const LANE = { lvl: 83, tune: 101, decay: 109, pan: 127 };
 export const ROUTES = [["LFO", "PITCH", 13], ["LFO", "CUT", 14], ["LFO", "SHP", 15], ["LFO", "AMP", 16], ["ENV", "PITCH", 6], ["ENV", "CUT", 5], ["ENV", "SHP", 7], [49], [52], [55], [58]];
+// les dix fenêtres d'OPERATOR (17) et ALL OPS (18), que SELECT traverse une à une : une page chacune ici. g : ce qui partage un écran
+const FMT = [["Tone", "to"], ["Env 1", "en"], ["Env 2", "en"], ["Keys", "ke"], ["Touch", "ke"], ["Algo", "al"], ["Pitch 1", "pi"], ["Pitch 2", "pi"], ["LFO FM", "lf"], ["Depth", "lf"]];
+const fmPages = FMT.map(([t, g], i) => { const n = i < 5 ? 17 : 18, l = WIN[n][i % 5]; return { t, n, g, win: i % 5, fm: 1, on: (e) => e.sheets, dyn: (d) => l.map((b) => b === null ? null : FM + b + (n === 17 ? opAt(d.fop) : 0)) }; });
 export const FAM = {
   ENV: { btn: B.ENV, pages: [{ t: "Env", n: 0, ids: [1, 2, 3, 4], env: 1, on: env }, { t: "Env 2", n: 1, ids: [97, 98, 99, 100], env: 1, on: env }] },
   LFO: { btn: B.LFO, pages: [{ t: "LFO", n: 2, ids: [9, 10, 11, 12] }, { t: "LFO 2", n: 3, ids: [117, 118, 119, 126] },
@@ -40,7 +45,7 @@ export const FAM = {
     { t: "Slicer", n: 10, ids: [45, 46, 47, 48] }, { t: "Duck", n: 11, ids: [92, 93, 94, null] }] },
   SCL: { btn: B.SCL, pages: [{ t: "Gamme", n: 12, ids: [25, 26, 27, 28], on: mel }, { t: "Accord", n: 13, ids: [81, 82, 138, 139], on: mel }, { t: "Follow", n: 14, ids: [135, 136, 137, null], on: mel }] },
   EDIT: { btn: B.EDIT, pages: [{ t: "Engine 1", n: 15, ids: [E, E + 1, E + 2, E + 3] }, { t: "Engine 2", n: 16, ids: [E + 4, E + 5, E + 6, E + 7] },
-    { t: "Opérateur", n: 17, w: 5, ids: NONE, unit: 1, on: (e) => e.sheets }, { t: "Tous les OP", n: 18, w: 5, ids: NONE, unit: 1, on: (e) => e.sheets },
+    ...fmPages,
     { t: "Voies", n: 19, ids: NONE, dyn: (d) => [null, LANE.lvl + d.lane, LANE.tune + d.lane, LANE.decay + d.lane], on: (e) => e.lanes === 2 }, { t: "Son", n: 20, w: 4, ids: NONE, unit: 1, on: (e) => e.sheet },
     { t: "Mix voies", n: 21, ids: NONE, dyn: (d) => [null, LANE.lvl + d.lane, LANE.pan + d.lane, null], on: (e) => e.lanes }, { t: "Tranches", n: 22, ids: NONE, unit: 1, on: (e) => e.slices }, { t: "Samples", n: 23, ids: NONE, unit: 1, on: (e) => e.usr },
     { t: "Voix", n: 29, ids: [37, 38, 41, 42], on: mel }, { t: "Voix 2", n: 30, ids: [43, 44, 120, null], on: mel }] },
@@ -93,7 +98,7 @@ export const EUCLID = 7;
 
 const fix = (x, n) => x.toFixed(n);
 export function show(d, v) {
-  if (!d) return ["", ""]; if (d.split) return [d.split[(v & 127) * d.split.length >> 7], d.unit || ""];
+  if (!d) return ["", ""]; if (d.txt) return d.txt(v); if (d.split) return [d.split[(v & 127) * d.split.length >> 7], d.unit || ""];
   switch (d.fmt) {
     case F.ENUM: return [d.names[v - d.min] ?? String(v), ""];
     case F.PCT: return [String(d.max === 100 ? v : Math.floor((v * 100 + 63) / 127)), "%"];
