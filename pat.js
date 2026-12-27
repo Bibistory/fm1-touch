@@ -67,7 +67,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
 
   // --- NOTES et FEEL, une ligne chacune sous les mêmes quatre colonnes ; le cadre suit SELECT. La grille est dessous (seq.js)
   function notes() {
-    const D = drum(t), secs = ["NOTES", "FEEL"].map((n, k) => { const s = el("section", "apg", `<span class="pn">${n}</span>`); s.setAttribute("aria-label", `Page ${n} du FM-1`); s.addEventListener("pointerdown", () => { if (F !== k) grid.front(k); }, true); return s; }), [box, fbox] = secs; const kh = el("div", "khead", "<b></b>" + [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")); area.className = "pat nk"; area.append(kh, ...secs);
+    const D = drum(t), secs = ["NOTES", "FEEL"].map((n, k) => { const s = el("section", "apg", `<span class="pn">${n}</span>`); s.setAttribute("aria-label", `Page ${n} du FM-1`); s.addEventListener("pointerdown", () => { if (F !== k) grid.front(k); }, true); return s; }), [box, fbox] = secs; area.className = "pat nk"; area.append(...secs);
     let F = tab, ps = [], shot = null; front = (i) => { F = i; secs.forEach((s, k) => s.classList.toggle("act", k === i)); paint(); };
     const range = () => { const r = []; for (let i = Math.min(...mem.sel); i <= Math.max(...mem.sel) && i < len(); i++) r.push(i); return r; }, lit = () => range().filter((i) => S()[i] && S()[i].time === 0 && (S()[i].notes.length || S()[i].hit)), one = () => S()[lit()[0]];
     const snap = () => { if (!all()) { shot = null; say("Lecture du motif en cours…"); return 0; } shot = { s: S().slice(0, len()), on: lit(), gate: dev.motion[t]?.ev.filter((e) => e.id === P.SGATE) || [] }; return 0; };
@@ -103,19 +103,19 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     ps.push(tile(fbox, "NUDGE", () => { snap(); return (one()?.more[4] ?? 32) - 32; }, (s, d) => { let v = cl(Math.round(s + d * 64), -32, 31); if (Math.abs(v) < 2) v = 0; each((b) => { b.more[4] = v + 32; }); }, v1((s) => { const v = s.more[4] - 32; return [(v + 32) / 63, v ? (v > 0 ? "+" : "") + v : "0", v ? "/64" : ""]; }), true));
     const Y = el("div", "t typ", "<b>TYPE</b>"); for (const [n, bit, a] of D ? [["ACC", 1, "Accent du pas"]] : [["ACC", 1, "Accent"], ["SLD", 2, "Glissé"]]) { const b = btn(Y, n, () => { snap(); const v = !(one()?.flags & bit); each((s) => { s.flags = v ? s.flags | bit : s.flags & ~bit; }); }); b.setAttribute("aria-label", a); ps.push(() => press(b, one()?.flags & bit)); } fbox.append(Y);
     secs.forEach((q, f) => q.querySelectorAll(":scope > :not(.pn)").forEach((e, k) => { e.dataset.k = k; if (f) e.addEventListener("pointerdown", () => { mem.fk = k; soon(); }, true); }));
-    on("knob", ({ detail: { k } }) => { if (k > 3) return; hot(secs[F].querySelector(`[data-k="${k}"]`)); hot(kh.children[k + 1]); if (F) { mem.fk = k; soon(); } });
+    on("knob", ({ detail: { k } }) => { if (k > 3) return; hot(secs[F].querySelector(`[data-k="${k}"]`)); if (F) { mem.fk = k; soon(); } });
     // sur FEEL, la ligne des pas montre ce que le dernier potard a changé
     tag = (i) => { const s = S()[i]; if (!F || !s || s.time !== 0 || !(s.notes.length || s.hit)) return null; const m = s.more; return [m[3] ? COND[m[3]] : m[0] < 100 ? m[0] : null, m[2] ? "Flam" : m[1] > 1 ? "×" + m[1] : null, m[4] === 32 ? null : (m[4] > 32 ? "+" : "") + (m[4] - 32), [null, "ACC", "SLD", "A+S"][s.flags & 3]][mem.fk]; };
-    cursor = (c) => { if (c >= len() || !dev.onStep() || c >> 4 !== mem.pg && performance.now() - (mem.held || -1e4) < 1200) return; mem.sel = [c, c]; if (c >> 4 !== mem.pg) { mem.pg = c >> 4; grid.page(); } else paint(); };
+    cursor = (c) => { if (c >= len() || !dev.onStep()) return; mem.sel = [c, c]; if (c >> 4 !== mem.pg) { mem.pg = c >> 4; grid.page(); } else paint(); };
     paint = () => { grid.marks(); ps.forEach((f) => f()); };
     if (mem.sel.some((i) => i >= len())) mem.sel = [0, 0]; dev.readMotion(t).catch(() => {}); on("step", (e) => { if (e.detail.t === t) soon(); }); on("motion", soon); front(F);
   }
 
   // --- PATTERN : longueur, division, swing, gate, sens ; et les outils
   function motif() {
-    const D = drum(t), box = el("section", "apg act"), prev = el("div", "prev"), low = el("section", "apg low"), T = el("div", "tools"); area.className = "pat p2 arps"; area.append(el("div", "khead", [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")), box, prev, low); let marks = [], n0 = 0, u = null;
+    const D = drum(t), box = el("section", "apg act"), prev = el("div", "prev"), low = el("section", "apg low"), T = el("div", "tools"); area.className = "pat p2 arps"; area.append(box, prev, low); let marks = [], n0 = 0, u = null;
     level(box, P.SLEN, [16, 32, 48, 64].map((n) => [String(n), n])); times(box, P.SDIV, ["1/4", "1/8", "8T", "1/16", "16T", "1/32"], 3); level(box, P.SSWING); level(box, P.SGATE); [...box.children].forEach((e, k) => { e.dataset.k = k; });
-    pick(low, P.DIR, 2); low.append(T); on("knob", ({ detail: { k } }) => { const q = dev.eu ? T : box; if (k < 4) { hot(q.children[k]); hot(area.firstChild.children[k]); } });
+    pick(low, P.DIR, 2); low.append(T); on("knob", ({ detail: { k } }) => { const q = dev.eu ? T : box; if (k < 4) { hot(q.children[k]); } });
     const busy = () => { T.classList.toggle("busy", dev.tooling && !dev.eu); if (u) { const e = dev.hist.past.at(-1); u.disabled = !e?.fw || e.t !== t; } }, run = async (f) => { if (dev.tooling && !dev.eu) return; if (!dev.panel) return say("Il faut Skiff 2.7 ou plus pour les outils."); try { await f(); } catch { /* câble */ } busy(); };
     const lanesRow = () => { if (!D) return; const L = el("div", "lrow"); lanes.forEach((n, l) => { const b = btn(L, n, () => { dev.pickTo("glane", l); [...L.children].forEach((x, k) => press(x, k === l)); }); press(b, l === dev.glane); }); T.append(L); };
     const plain = () => {

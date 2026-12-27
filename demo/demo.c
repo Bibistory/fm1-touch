@@ -24,14 +24,17 @@ static int fl_write(uint32_t off, const void *p, uint32_t n) { return st_prog(of
 #include "../../firmware/src/editor.c"
 #include "../../firmware/src/cast.c"
 #define API __attribute__((used, visibility("default")))
-static uint32_t phys_b, scan_n;
+static uint32_t phys_b, phys_k, scan_n;
 API uint8_t *demo_in(void) { return sxf; }                /* la trame, sans F0 ni F7 */
 API uint32_t demo_send(uint32_t n) { if (sxr) return 0; sxn = n; sxr = 1; return 1; }
 API uint8_t *demo_out(void) { return outq; }
 API uint32_t demo_out_n(void) { uint32_t n = outn; outn = 0; return n; }
 API void demo_button(uint32_t labels) { phys_b = labels; } /* les doigts sur la machine : pour les tests */
+API void demo_keys(uint32_t keys) { phys_k = keys; }
 API void demo_knob(uint32_t role, int32_t n) { web_enc(role, n); }
 API uint32_t demo_page(void) { return ui.home ? 255u : ui.page; }
+API uint32_t demo_lane(void) { return ui.lane; }
+API uint32_t demo_cur(void) { return ui.cursor; }            /* le pas choisi sur NOTES et FEEL */
 API const char *demo_title(void) { return ui.home ? "HOME" : PAGES[ui.page].title; }
 API int32_t demo_param(uint32_t t, uint32_t id) { return trk[t].p[id]; }
 API uint32_t demo_seq(uint32_t t) { return trk[t].seq_idx; }
@@ -50,7 +53,7 @@ API void demo_run(uint32_t n)                              /* n trames de son (<
         fm1_in.vack ^= (fm1_in.vtap ^ fm1_in.vack) & v;
         for (i = 0; i < NB; i++) l |= (v >> panel.btn[i] & 1u) << i;
         web_buttons(l);
-        k = fm1_in.vkey | (fm1_in.vktap ^ fm1_in.vkack);
+        k = phys_k | fm1_in.vkey | (fm1_in.vktap ^ fm1_in.vkack);
         fm1_in.vkack ^= (fm1_in.vktap ^ fm1_in.vkack) & k;
         web_keys(k);
     }

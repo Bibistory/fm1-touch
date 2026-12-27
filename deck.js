@@ -59,7 +59,6 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
   const set = (x, v) => { dev.set(x, v); paint.get(x)?.(); }, tie = (x, f) => { const o = paint.get(x); paint.set(x, () => { o?.(); f(); }); f(); };
   const txt = (x) => show(dev.dsc(x), dev.val(x)).join(" ").trim(), v = (x) => dev.val(x);
   const fm6 = pages.some((q) => q.fm); let fmPic = () => {}; const D = el("div", "deck"), L = el("div", "dl"), R = el("div", "arps"); D.append(L, R); root.append(D);
-  R.append(el("div", "khead", [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")));
   const chord = () => chordOf(v(81), v(82), v(25), v(26), 60 + v(25)), one = () => v(P.VOICE) && !v(P.AMODE);
   const notes = () => { const c = chord(); return c ? new Set((one() ? [0] : c.iv).map((i) => c.r + i - 48)) : new Set(); };
   const marks = (x, d) => SENDS.includes(x) ? [["0", 0], ["25", 32], ["50", 64], ["100", 127]] : x === P.STRUM ? [0, 20, 40, 80].map((n) => [String(n), n]) : d.split || d.fmt === F.INT ? []

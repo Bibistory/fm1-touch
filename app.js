@@ -11,7 +11,7 @@ const LAUNCH = ["boucle", "mesure", "temps", "direct"];
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
+const APP = 23; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
 
 // --- branchement
 async function connect(isDemo) {
@@ -30,7 +30,7 @@ async function connect(isDemo) {
     const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail));
     on("head", () => { if (view === "mix" && mixAt === 4) mixHead(); }); on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); }); let usr = false; on("changed", ({ x }) => { if (x === E && usr !== !!dev.eng.usr) { usr = !usr; if (view === "son") page(true); } arpSeen = [x, performance.now()]; if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); if (x >= E && x < E + 8) paint.get("fm")?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => { if (view === "arp") { arpTurn(); arpKnob(k); } else if (view === "mix") { mixTurn(); mixKnob(k); } else { if (view === "son") sonTurn(); hot([k]); } });
     on("hist", undos); on("rec", recs); on("sound", () => sndSync()); on("page", () => { if (view === "son") page(); }); on("fm", () => { if (view === "son" && fam() === "EDIT") paint.forEach((f) => f()); }); on("op", () => { if (view === "son" && fam() === "EDIT" && cur().fm) page(); }); on("reload", () => { build(); tabs(); }); sndSync = buildSound($("snd"), { dev, el, say, S: snd, host: () => view === "son" ? $("pg") : $(view) }); on("goto", follow); on("lost", lost);
-    $("hi").hidden = true; $("st").textContent = `Skiff ${dev.version.replace(/^\D+/, "")}`; $("st").classList.toggle("demo", !!demo);
+    $("hi").hidden = true; $("st").textContent = `App ${APP} · Skiff ${dev.version.replace(/^\D+/, "")}`; $("st").classList.toggle("demo", !!demo);
     if (dev.recovered) say("Effets ou solo restés en place au dernier branchement : réglages d'origine remis.");
     else if (!dev.panel) say("Skiff 2.7 ou plus est nécessaire pour changer la page du FM-1 et pour les effets sur tout le mix.");
     else if (!dev.bpmLock) say("Active BPM LOCK dans le menu du FM-1 pour que ses pages suivent le téléphone.");
@@ -53,7 +53,7 @@ function drag(e, get, set, opt = {}) {
     e.addEventListener("pointermove", mv); e.addEventListener("pointerup", up); e.addEventListener("pointercancel", up);
   });
 }
-const hot = (a) => a.forEach((i) => { for (const k of [document.querySelectorAll("main:not([hidden]) .khead span")[i], [...document.querySelectorAll("main:not([hidden]) .apg.act [data-k]")].find((e) => (e.dataset.k || "").split(" ").includes(String(i)))]) if (k) { k.classList.add("on"); clearTimeout(k.t); k.t = setTimeout(() => k.classList.remove("on"), 500); } });
+const hot = (a) => a.forEach((i) => { for (const k of [[...document.querySelectorAll("main:not([hidden]) .apg.act [data-k]")].find((e) => (e.dataset.k || "").split(" ").includes(String(i)))]) if (k) { k.classList.add("on"); clearTimeout(k.t); k.t = setTimeout(() => k.classList.remove("on"), 500); } });
 function keys(e, step) { e.tabIndex = 0; e.addEventListener("keydown", (ev) => { const d = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] }[ev.key]; if (d) { ev.preventDefault(); step(...d); } }); }
 const norm = (x) => { const d = dev.dsc(x); return (dev.val(x) - d.min) / (d.max - d.min); };
 const put = (x, n) => { const d = dev.dsc(x); dev.set(x, d.min + cl(n) * (d.max - d.min)); paint.get(x)?.(); };
@@ -207,7 +207,7 @@ function buildMix() {
   pgs.forEach((q, i) => { const b = el("button", "", q.t); b.onclick = () => go(i); B.append(b); });
   const tabsOn = () => [...B.children].forEach((b, i) => b.setAttribute("aria-pressed", i === mixAt)), first = mixAt ? mixAt - (mixAt + 1) % 2 : 0; tabsOn(); $("lq").hidden = mixAt > 0;
   if (!mixAt) { mixFrame = (i) => { if (i !== mixAt) { mixAt = i; buildMix(); } }; return strips(M); }
-  R.style.setProperty("--c", "#f6f4ec"); const kh = el("div", "khead", [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")); M.append(kh);
+  R.style.setProperty("--c", "#f6f4ec");
   const rows = [first, first + 1].map((i) => {
     const p = el("section", "apg"); p.setAttribute("aria-label", `Page ${pgs[i].t} du FM-1`); M.append(p);
     pgs[i].ids.forEach((x) => {
@@ -219,7 +219,7 @@ function buildMix() {
   // à gauche, le dessin de la page encadrée ; il suit chaque réglage, au doigt comme au potard
   const vz = buildViz(dev, { el, pick }); M.before(vz.el); paint.forEach((f, x) => paint.set(x, () => { f(); vz.f(); })); mixHead = vz.f;
   mixFrame = (i) => { if (!i || i < first || i > first + 1) { mixAt = i; return buildMix(); } mixAt = i; vz.to(i); tabsOn(); rows.forEach((p, k) => p.classList.toggle("act", first + k === i)); };
-  mixKnob = (k) => { for (const e of [rows[mixAt - first].children[k], kh.children[k]]) { e.classList.add("hot"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("hot"), 700); } };
+  mixKnob = (k) => { for (const e of [rows[mixAt - first].children[k]]) { e.classList.add("hot"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("hot"), 700); } };
   mixFrame(mixAt); mixPaint = () => paint.forEach((f) => f());
 }
 function strips(M) {
@@ -251,7 +251,6 @@ function buildArp() {
     const r = el("div", "lab"); r.style.setProperty("--c", COL[i]); const m = el("button", "mu");
     m.onclick = () => { const v = dev.t[i].p[P.AMODE]; if (v) lastArp[i] = v; dev.tset(i, P.AMODE, v ? 0 : lastArp[i] || 1); paint.get(P.AMODE)(); mixPaint(); }; r.append(m); side.append(r); return [r, m]; });
   const lb = () => labs.forEach(([r, m], i) => { const v = dev.t[i].p[P.AMODE]; r.classList.toggle("off", !v); m.textContent = nm[v]; m.setAttribute("aria-label", `Arpège de la piste ${i + 1}`); });
-  const kh = el("div", "khead", [1, 2, 3, 4].map((k) => `<span><i>${k}</i>Potard ${k}</span>`).join("")); box.append(kh);
   const go = (i) => { if (dev.panel && dev.bpmLock) arpFrame(i); dev.go("ARP", pgs[i]); };
   const P2 = pgs.map((q, i) => {
     const p = el("section", "apg"); p.setAttribute("aria-label", `Page ${i + 1} du FM-1`); box.append(p);
@@ -259,7 +258,7 @@ function buildArp() {
     p.addEventListener("pointerdown", () => go(i), true); return p;                      // la page du FM-1 suit la case touchée
   });
   arpFrame = (i) => { arpAt = i; if (i) box.querySelector(".over")?.remove(); P2.forEach((p, k) => p.classList.toggle("act", k === i)); };
-  arpKnob = (k) => { for (const e of [P2[arpAt].children[k], kh.children[k]]) { e.classList.add("hot"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("hot"), 700); } };
+  arpKnob = (k) => { for (const e of [P2[arpAt].children[k]]) { e.classList.add("hot"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("hot"), 700); } };
   arpFrame(dev.loc?.fam === "ARP" ? Math.max(0, pgs.indexOf(dev.loc.page)) : 0);
   { const f = paint.get(P.AMODE); paint.set(P.AMODE, () => { f(); lb(); }); }
   mixPaint = () => { lb(); paint.forEach((f) => f()); }; mixPaint();
@@ -298,4 +297,9 @@ const full = () => { if (!document.fullscreenElement && matchMedia("(pointer:coa
 $("fs").onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); };
 document.addEventListener("fullscreenchange", () => { $("fs").hidden = !!document.fullscreenElement; }); if (matchMedia("(display-mode:fullscreen)").matches) $("fs").hidden = true;
 document.addEventListener("contextmenu", (e) => e.preventDefault()); mode("son");
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+// une nouvelle version : avant la connexion, la page se recharge ; en plein jeu, elle le dit seulement
+$("hi").append(el("p", "ver", `Version ${APP}`));
+if ("serviceWorker" in navigator) {
+  const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register("sw.js").then((r) => document.addEventListener("visibilitychange", () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!had) return; if (!dev && !wanted) location.reload(); else say("Nouvelle version prête : ferme l'app et rouvre-la."); });
+}

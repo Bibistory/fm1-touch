@@ -26,7 +26,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   root.innerHTML = ""; const bar = el("div", "bar2"), tb = el("div", "tabs"), head = el("div"), side = el("div", "side"), body = el("div", "body"), foot = el("div", "foot"); let grid = el("div", "grid"), pat = null; head.id = "sq"; bar.append(tb, head);
   root.append(bar, side, body, foot); foot.hidden = true;
   TABS.forEach((n, i) => { const b = el("button", "", `<i>${i + 1}</i>${n}`); b.onclick = () => { if (i < 2 && tab < 2 && !six) return front(i); if (i < 2) six = false; tab = i; draw(); }; tb.append(b); });
-  let cells = [], rows = [], geo = "", big = false, late = true, born = 0, map = null; six = false;       // big : douze lignes hautes, pour le doigt
+  let cells = [], rows = [], geo = "", big = false, late = true, born = 0, map = null; six = false; if (dev.cur < len(dev.sel)) { mem.sel = [dev.cur, dev.cur]; mem.pg = dev.cur >> 4; topT = dev.sel; top = null; big = false; born = performance.now(); }        // big : douze lignes hautes, pour le doigt
   // au contact du doigt, sans attendre qu'il se lève ; le clic ne sert qu'au clavier
   const press = (b, f) => { b.onpointerdown = f; b.onclick = (ev) => { if (!ev.detail) f(); }; };
   const labs = dev.t.map((t, i) => {
@@ -35,21 +35,23 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   });
   // les lignes d'un synthé : tous les demi-tons, comme sur le FM-1. La vue s'ouvre pour contenir toutes les notes du motif,
   // et reste où le doigt l'a mise (top : la note du haut ; null : elle suit les notes). « Effacer » ne liste que les notes posées
-  const KEYS = Array.from({ length: 116 }, (_, i) => i + 12), BLACK = [1, 3, 6, 8, 10], MAX = 30;
+  const KEYS = Array.from({ length: 116 }, (_, i) => i + 12), BLACK = [1, 3, 6, 8, 10], MAX = 36;
   const usedOf = (t, a = 0, b = len(t)) => [...new Set(notesOf(Array.from({ length: len(t) }, (_, i) => dev.steps[t][i] || REST), len(t)).slice(a, b).flatMap((w) => [...w.ns.keys()]))].sort((x, y) => x - y);
   function noteRows(t) {
     late = false; for (let i = 0; i < len(t); i++) if (!dev.steps[t][i]) late = true;
     const u = usedOf(t), fit = (l) => l.at(-1) - l[0] + 3 <= MAX; let all = KEYS, n, mid;
     if (wipe && u.length) { all = u; n = Math.min(14, u.length); mid = u.length - 1; }
     else {
-      const p = usedOf(t, mem.pg * 16, mem.pg * 16 + 16), a = Math.min(...mem.sel), c = usedOf(t, a, a + 1), v = big ? (c.length ? c : p.length ? p : u) : !u.length || fit(u) || !p.length ? u : p;
-      n = big ? 12 : u.length ? Math.max(14, Math.min(MAX, (fit(u) ? u.at(-1) - u[0] : v.at(-1) - v[0]) + 3)) : 14; const root = 60 + dev.t[t].p[P.ROOT]; mid = Math.ceil((v.length ? v[0] + v.at(-1) : 2 * root + 11) / 2 + (n - 1) / 2) - 12;
+      const p = usedOf(t, mem.pg * 16, mem.pg * 16 + 16), a = Math.min(...mem.sel), c = usedOf(t, a, a + 1), v = big ? (c.length ? c : p.length ? p : u) : !u.length || fit(u) || !p.length ? u : p, root = 60 + dev.t[t].p[P.ROOT];
+      n = big ? 12 : !u.length ? 14 : fit(u) ? Math.max(14, u.at(-1) - u[0] + 3) : MAX; mid = Math.ceil((v.length ? v[0] + v.at(-1) : 2 * root + 11) / 2 + (n - 1) / 2) - 12;
+      // trop étalé pour tenir : la fenêtre qui montre le plus de notes, les flèches vont chercher les autres
+      if (v.length && v.at(-1) - v[0] >= n) { const cnt = new Map(); (W || []).slice(v === u ? 0 : mem.pg * 16, v === u ? undefined : mem.pg * 16 + 16).forEach((w) => w.ns.forEach((_, k) => cnt.set(k, (cnt.get(k) || 0) + 1))); let best = -1; for (const lo of v) { const q = v.filter((k) => k >= lo && k < lo + n - 1).reduce((m, k) => m + (cnt.get(k) || 1), 0); if (q > best) { best = q; mid = lo + n - 2 - 12; } } }
     }
     const k = top === null ? mid : all.findIndex((x) => x >= top), i = Math.max(n - 1, Math.min(all.length - 1, k < 0 ? all.length - 1 : k)); return { all, i, n, rows: all.slice(i - n + 1, i + 1).reverse() };
   }
   const inKey = (t, n) => { const p = dev.t[t].p, sc = SCALES[p[P.SCALE]] || SCALES[0]; return sc.length > 11 ? !BLACK.includes(n % 12) : sc.includes((n - p[P.ROOT] + 144) % 12); };
   // une note posée hors de vue : la vue s'ouvre, sauf si le doigt l'a placée
-  const lost = () => top === null && (late || usedOf(zoom, ...(big ? [Math.min(...mem.sel), Math.min(...mem.sel) + 1] : rows.length < MAX ? [] : [mem.pg * 16, mem.pg * 16 + 16])).some((n) => n > rows[0].note || n < rows.at(-1).note));
+  const lost = () => { if (top !== null || !rows.length) return false; const q = noteRows(zoom); if (q.n === rows.length && q.rows[0] === rows[0].note) return false; const v = usedOf(zoom), hid = (a, b) => v.filter((k) => k > a || k < b).length; return hid(rows[0].note, rows.at(-1).note) > hid(q.rows[0], q.rows.at(-1)) || big || late; };
   // fait glisser la vue de k lignes sans rien reconstruire
   function slide(i) { const { all: l, n } = noteRows(zoom); i = Math.max(n - 1, Math.min(l.length - 1, i)); top = l[i]; if (n !== rows.length) return lay(); rows.forEach((q, y) => { q.note = l[i - y]; keyOf(y); }); all(); marks(); }
   // la touche de gauche : son do, sa couleur, sa ligne dans la gamme
@@ -79,16 +81,16 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
     head.innerHTML = ""; const btn = (h, f, a) => { const b = el("button", "", h); b.onclick = f; if (a !== undefined) b.setAttribute("aria-pressed", a); head.append(b); return b; };
     if (zoom === null || n < 2) btn("6<br>pistes", () => { six = !six; draw(); }, six);
     if (zoom !== null && n > 1) { map = el("div", "map"); map.style.setProperty("--n", n); map.style.setProperty("--c", col[zoom]); map.innerHTML = '<svg preserveAspectRatio="none" aria-hidden="true"></svg><u></u>' + Array.from({ length: n }, (_, i) => `<button aria-label="Pas ${i * 16 + 1} à ${i * 16 + 16}">${i * 16 + 1}</button>`).join(""); head.append(map);
-      [...map.querySelectorAll("button")].forEach((b, i) => press(b, () => { pause(); mem.sel = [i * 16, i * 16]; mem.held = performance.now(); dev.cursorTo(i * 16); turn(i); })); const f = btn("Suivre", () => { follow = !follow; heads(); sync(); }, follow); f.className = "fol"; map.sig = ""; }
-    else if (n > 1) for (let i = 0; i < n; i++) btn(`${i * 16 + 1}`, () => { mem.pg = i; if (zoom !== null) { mem.sel = [i * 16, i * 16]; dev.cursorTo(i * 16); } draw(); }, i === mem.pg).setAttribute("aria-label", `Pas ${i * 16 + 1} à ${i * 16 + 16}`);
+      [...map.querySelectorAll("button")].forEach((b, i) => press(b, () => { pause(); aim(i * 16); turn(i); })); const f = btn("Suivre", () => { follow = !follow; heads(); sync(); }, follow); f.className = "fol"; map.sig = ""; }
+    else if (n > 1) for (let i = 0; i < n; i++) btn(`${i * 16 + 1}`, () => { mem.pg = i; if (zoom !== null) aim(i * 16); draw(); }, i === mem.pg).setAttribute("aria-label", `Pas ${i * 16 + 1} à ${i * 16 + 16}`);
     if (zoom !== null && !drum(zoom)) {
-      for (const [h, d, a] of [["▲", 1, "Une octave plus haut"], ["▼", -1, "Une octave plus bas"]]) { const b = btn(h, () => slide(noteRows(zoom).i + d * (wipe ? 4 : 12))); b.dataset.d = d; b.setAttribute("aria-label", a); }
+      for (const [h, d, a] of [["▲", 1, "Une octave plus haut"], ["▼", -1, "Une octave plus bas"]]) { const b = btn(h, () => { const q = noteRows(zoom), l = wipe || !head.querySelector(`[data-d="${d}"]`).classList.contains("mo") ? [] : usedOf(zoom, mem.pg * 16, mem.pg * 16 + 16), k = d > 0 ? l.find((x) => x > rows[0].note) : l.findLast((x) => x < rows.at(-1).note); slide(k === undefined ? q.i + d * (wipe ? 4 : 12) : q.all.indexOf(k) + (d > 0 ? 1 : q.n - 2)); }); b.dataset.d = d; b.setAttribute("aria-label", a); }
       if (!wipe) btn("Zoom", () => { big = !big; top = null; draw(); }, big).setAttribute("aria-label", "Grandes lignes, pour toucher les notes");
     }
     if (wipe) btn("Tout effacer", () => erase([0, 1, 2, 3, 4, 5])).className = "er"; btn(wipe ? "Fini" : "Effacer", () => { wipe = !wipe; draw(); }, wipe);
     lay(); geo = key(); mix(); sync();
   }
-  let names = [];
+  let names = [], bandE = null, ls = 0;      // bandE : le cadre de la voie choisie
   function lay() {
     rows = zoom === null ? dev.t.map((_, t) => ({ t })) : drum(zoom) ? LANES.map((_, l) => ({ t: zoom, l })) : noteRows(zoom).rows.map((note) => ({ t: zoom, note }));
     grid.className = "grid" + (zoom === null ? "" : " zoom"); grid.style.gridTemplateRows = `repeat(${rows.length},minmax(0,1fr))`; grid.innerHTML = ""; cells = []; names = []; tags = "";
@@ -104,7 +106,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
     if (!map) return; const t = zoom, L = len(t), n = Math.ceil(L / 16), [svg] = mini(dev.steps[t], L, drum(t)), h = dev.head[t], u = map.children[1]; if (svg !== map.sig) { map.sig = svg; const g = map.firstChild; g.setAttribute("viewBox", `0 0 ${n * 16} 100`); g.innerHTML = svg; }
     u.hidden = h < 0; u.style.left = `${(h + .5) / n / 16 * 100}%`; [...map.querySelectorAll("button")].forEach((b, i) => b.setAttribute("aria-pressed", i === mem.pg)); head.querySelector(".fol")?.setAttribute("aria-pressed", follow);
   }
-  function turn(i) { mem.pg = i; if (roll() && lost()) lay(); else all(); tags = ""; latch(); heads(); pat?.mix(); sync(); }
+  function turn(i) { mem.pg = i; if (roll() && top !== null && usedOf(zoom, i * 16, i * 16 + 16).some((n) => n > rows[0].note || n < rows.at(-1).note)) { top = null; lay(); } else if (roll() && lost()) lay(); else all(); tags = ""; latch(); heads(); pat?.mix(); sync(); }
   const started = () => { if (dev.playing) { follow = true; sync(); } };
   // les notes d'un synthé, liaisons dépliées : une note longue se voit sur tous ses pas
   let W = null, rf = 0; const roll = () => zoom !== null && tab < 2 && !drum(zoom), all = () => { W = roll() ? notesOf(Array.from({ length: len(zoom) }, (_, i) => dev.steps[zoom][i] || REST), len(zoom)) : null; rows.forEach((_, y) => { for (let x = 0; x < 16; x++) paint(y, x); }); more(); };
@@ -118,13 +120,14 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   let numb = []; function strip(N) {
     numb = Array.from({ length: 16 }, (_, x) => { const e = el("span", "", String(mem.pg * 16 + x + 1)); N.append(e); return e; }); let id = null;
     const at = (ev) => { const b = numb[0].getBoundingClientRect(), e = numb[15].getBoundingClientRect(); return Math.min(len(zoom) - 1, mem.pg * 16 + Math.max(0, Math.min(15, Math.floor((ev.clientX - b.left) / (e.right - b.left) * 16)))); };
-    N.onpointerdown = (ev) => { if (id !== null) return; id = ev.pointerId; N.setPointerCapture(id); mem.sel = [at(ev), at(ev)]; pat?.mix(); marks(); }; N.onpointermove = (ev) => { if (ev.pointerId === id) { mem.sel[1] = at(ev); pat?.mix(); marks(); } }; N.onpointerup = N.onpointercancel = (ev) => { if (ev.pointerId === id) { id = null; dev.cursorTo(mem.sel[1]); } };
+    N.onpointerdown = (ev) => { if (id !== null) return; id = ev.pointerId; N.setPointerCapture(id); mem.sel = [at(ev), at(ev)]; pat?.mix(); marks(); }; N.onpointermove = (ev) => { if (ev.pointerId === id) { mem.sel[1] = at(ev); pat?.mix(); marks(); } }; N.onpointerup = N.onpointercancel = (ev) => { if (ev.pointerId === id) { id = null; if (mem.sel[0] === mem.sel[1]) { aim(mem.sel[0]); pat?.mix(); marks(); } else dev.cursorTo(mem.sel[1]); } };
   }
   // un accord posé sur ce pas : son nom prend la place du numéro
   const ch = (i) => { const w = W[i]; return w && [...w.ns.values()].some((k) => !k) ? nameOf(w.ns.keys()) : ""; };
   function marks() {
     if (tab > 1 || zoom === null) return; const a = Math.min(...mem.sel), b = Math.max(...mem.sel), s = (x) => { const i = mem.pg * 16 + x; return i >= a && i <= b; }; numb.forEach((e, x) => { const v = pat?.tag(mem.pg * 16 + x) ?? null; const c = v === null && W && ch(mem.pg * 16 + x) || ""; e.textContent = v ?? (c || mem.pg * 16 + x + 1); e.classList.toggle("ch", !!c); e.classList.toggle("v", v !== null); e.dataset.k = mem.fk; e.classList.toggle("sel", s(x)); e.classList.toggle("h", dev.head[zoom] === mem.pg * 16 + x); }); cells.forEach((l) => l.forEach((e, x) => e.classList.toggle("sc", s(x))));
     if (grid.classList.contains("keys")) { const w = W?.[a]?.ns; rows.forEach((q, y) => { const e = names[y], v = !!w?.has(q.note); e.classList.toggle("lit", v); e.lastChild.textContent = v ? name(q.note) : ""; }); }
+    if (drum(zoom)) { clearTimeout(ls); ls = setTimeout(() => dev.laneSync(), 300); if (!bandE?.isConnected) grid.append(bandE = el("div", "band")); bandE.style.setProperty("--y", dev.glane); cells.forEach((l, y) => l.forEach((e) => e.classList.toggle("ln", y === dev.glane))); }
     if (drum(zoom)) grid.querySelectorAll(".nm").forEach((e) => { e.setAttribute("aria-pressed", +e.dataset.l === dev.glane); });
   }
   const key = () => dev.t.map((t, i) => [t.eng, len(i), t.p[P.ROOT], t.p[P.SCALE]]).join();
@@ -188,6 +191,8 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
     const w = f.w, alone = [...w[f.i].ns.values()].filter((k) => !k).length === 1, free = j === f.i || ![...w[j].ns.values()].some((k) => !k); if (j === f.i && r.note === f.n) { write(t, g); f.vals = false; return j; }
     if (dev.t[t].p[P.VOICE] && !free) return -1; const vals = alone && free && j !== f.i, l = moveNotes(g, len, [f.i], (a, k, d) => k === f.n ? [j, r.note, Math.min(d, len - j)] : stay(a, k, d), vals); if (!l) return -1; f.vals = vals; write(t, l); return j;
   }
+  // le pas choisi, le même sur les deux écrans : toucher la suite d'une note tenue choisit son début
+  const aim = (i) => { i = dev.cursorTo(i); mem.sel = [i, i]; };
   const choose = (i) => { mem.sel = [i, i]; pat?.mix(); marks(); };
   grid.onpointerdown = (ev) => {
     if (roll() && !fing.size && ev.clientX < left()) { grid.setPointerCapture(ev.pointerId); fing.set(ev.pointerId, pull(ev)); return; }      // le clavier de gauche : tirer fait défiler
@@ -210,7 +215,7 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
     if (f.o && !f.far && ev.type === "pointerup") { if (f.l !== undefined) put(f.p[0], f.p[1], false); else note(f.g, f.i, f.n, 0); }
     // seule sur son pas, la note emporte l'automation du pas
     if (f.vals && f.j !== f.i) for (const e of (dev.motion[zoom]?.ev || []).filter((e) => e.s === f.i)) { dev.motionSet(zoom, e.s, e.id, null); dev.motionSet(zoom, f.j, e.id, e.v, e.k); }
-    dev.cursorTo(f.j);
+    aim(f.j); pat?.mix(); marks();
   };
   let old = [];
   const heads = () => { if (tab > 1) return; if (map) { const h = dev.head[zoom]; if (follow && dev.playing && h >= 0 && h >> 4 !== mem.pg && !fing.size) return turn(h >> 4); sync(); } old.forEach((e) => e.classList.remove("h")); old = []; rows.forEach((r, y) => { const x = dev.head[r.t] - mem.pg * 16; if (x >= 0 && x < 16) { cells[y][x].classList.add("h"); old.push(cells[y][x]); } }); marks(); };
@@ -226,5 +231,5 @@ export function buildSeq(dev, { col, el, say, launch, drag, fader, pick, times, 
   }
   const st = ({ detail: { t, i } }) => { if (tab > 1) return; if (roll()) { if (t === zoom) rf ||= requestAnimationFrame(() => { rf = 0; if (roll()) { if (!fing.size && lost()) lay(); else all(); marks(); latch(); sync(); } }); return; } if (i >> 4 !== mem.pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
   dev.addEventListener("step", st); dev.addEventListener("head", heads); const gl = () => { pat?.mix(); marks(); }; dev.addEventListener("glane", gl); dev.addEventListener("play", started); draw();
-  return { off() { pat?.off(); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); dev.removeEventListener("play", started); cancelAnimationFrame(rf); }, mix, track(i) { if (six && tab < 2) { six = false; if (dev.sel === i) draw(); } }, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; if (o < 2 && i < 2 && i >= 0 && !six) { if (i !== o) front(i, true); return; } setTab(i); if (o !== tab) draw(); } };
+  return { off() { pat?.off(); clearTimeout(ls); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); dev.removeEventListener("play", started); cancelAnimationFrame(rf); }, mix, track(i) { if (six && tab < 2) { six = false; if (dev.sel === i) draw(); } }, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; if (o < 2 && i < 2 && i >= 0 && !six) { if (i !== o) front(i, true); return; } setTab(i); if (o !== tab) draw(); } };
 }

@@ -459,6 +459,7 @@ export class Device extends EventTarget {
     if (ty === 67) return this.check(u32(a, 11));
     if (ty !== 84) return;
     const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
+    const k = s & 0x7FFFFFF, kn = k & ~(this.lk || 0); this.lk = k; if (kn && !b && !fx && !this.nav && this.kind() === "glane") this.gridKeys(kn);
     if (dn) this.dt = now;
     if (!up || this.nav || fx || now - this.dt > 280 || b) return;      // tenu : une couche, pas une page
     const lab = PANEL_BTN.findIndex((m) => up >> m & 1);
@@ -504,7 +505,7 @@ export class Device extends EventTarget {
         return;
       }
     }
-    this.hr = null; if (!this.sure || this.pn < 0 || !this.loc || this.loc.fam === "?" || this.loc.page && !vis(this.loc.fam, this.eng).includes(this.loc.page) || now - Math.max(this.dt || 0, this.st || 0, this.kt || 0) < 400) return;
+    this.hr = null; if (!this.sure || this.pn < 0 || !this.loc || this.loc.fam === "?" || this.loc.page && !vis(this.loc.fam, this.eng).includes(this.loc.page) || now - Math.max(this.dt || 0, this.st || 0, this.kt || 0, this.kt2 || 0) < 400) return;
     this.hr = h - Math.imul(this.sel | this.pn << 4 | (this.loc.fam === null) << 12 | this.cur << 24, M7) | 0;
   }
   truth(n, home, cur) {
@@ -518,13 +519,29 @@ export class Device extends EventTarget {
 
   // --- le pas choisi sur NOTES et FEEL (potard PRESETS), dans les deux sens
   onStep() { const n = this.loc?.page?.n; return n === 42 || n === 43; }
+  // le pas i ne fait que prolonger une note (ui.c step_tie, sauf tie_alone) ; first(i) : le pas où elle commence
+  goesOn(i) {
+    const S = this.steps[this.sel], n = Math.max(1, this.t[this.sel].p[P.SLEN]), s = S[i]; if (!s) return false;
+    if (s.time === 0) return s.notes.length > 0 && !s.hit && (s.more[5] || 0) === (1 << s.notes.length) - 1; if (s.time !== 1) return false;
+    let k = i, m = 0; while (m++ < n && S[k]?.time === 1) k = (k + n - 1) % n; return S[k]?.time === 0 && (S[k].notes.length > 0 || S[k].hit > 0);
+  }
+  first(i) { while (i > 0 && this.goesOn(i)) i--; return i; }
+  // la règle du FM-1 (ui_input.c cursor_turn) : on s'arrête au début d'une note, ou après sa fin
   stepMoved(s) {
-    const n = Math.max(1, this.t[this.sel].p[P.SLEN]), S = this.steps[this.sel]; let c = ((this.cur + s) % n + n) % n;
-    while (c > 0 && c < n - 1 && S[c]?.time === 1) c += Math.sign(s);          // (il saute les liaisons)
+    const n = Math.max(1, this.t[this.sel].p[P.SLEN]); let c = ((this.cur + s) % n + n) % n;
+    if (this.goesOn(c)) { if (s < 0) c = this.first(c); else { while (c < n && this.goesOn(c)) c++; c %= n; } }
     if (c !== this.cur) { this.cur = c; this.emit("cursor", c); }
   }
   stepSeen(i) { this.seen ??= new Set(); this.seen.add(i); clearTimeout(this.seenT); this.seenT = setTimeout(() => { const l = this.seen; this.seen = null; if (this.onStep() && performance.now() - (this.kt || -1e4) < 400 && !l.has(this.cur)) { this.cur = Math.min(...l); this.hr = null; this.emit("cursor", this.cur); } }, 60); }
-  async cursorTo(i) { if (this.panel && this.sure && this.onStep() && !this.nav && i !== this.cur) await this.enc(EN.PRESETS, i - this.cur).catch(() => {}); }
+  // met le FM-1 sur le pas i. Il ne renvoie rien pour un tour demandé d'ici : cur suit tout de suite. Rend le pas choisi
+  cursorTo(i) { i = this.first(i); this.cw = { i, t: this.sel }; if (!this.crun) this.crun = this.cursorRun().catch(() => {}).finally(() => { this.crun = null; }); return i; }
+  async cursorRun() {
+    while (this.cw) {
+      for (let k = 0; k < 60 && (this.nav || !this.onStep() || !this.sure); k++) await wait(30);
+      const { i, t } = this.cw; this.cw = null; if (!this.panel || !this.sure || !this.onStep() || this.nav || t !== this.sel || i === this.cur) continue;
+      const d = i - this.cur; this.cur = i; this.hr = null; this.kt2 = performance.now(); await this.enc(EN.PRESETS, d);
+    }
+  }
 
   // --- la voie (Voies, Mix voies) et la liaison (MOD) que le potard 1 choisit
   // glane : la voie de la grille (NOTES). Sur DRUM, c'est la même que celle de LANES
@@ -537,6 +554,17 @@ export class Device extends EventTarget {
     const k = this.kind(); if (!k || k === "glane" || idsOf(this.loc.page, this).includes(x)) return;
     if (k === "lane") { const a = Object.values(LANE).find((a) => x >= a && x < a + 8); if (a) this.pickSet(k, x - a); } else { const r = ROUTES.findIndex((r) => r.length > 1 ? r[2] === x : x >= r[0] && x < r[0] + 3); if (r >= 0) this.pickSet(k, r); }
   }
+  // les touches du clavier sur la grille d'une batterie (ui_input.c grid_keys) : noires, la voie puis les pages ; blanches, le pas
+  gridKeys(m) {
+    let w = 0, n = 0; const L = Math.max(1, this.t[this.sel].p[P.SLEN]), to = (c) => { if (c < L && c !== this.cur) { this.cur = c; this.hr = null; this.emit("cursor", c); } };
+    for (let i = 0; i < 27; i++) {
+      const black = 0x54A >> (i + 5) % 12 & 1, p = black ? n++ : w++; if (!(m >> i & 1)) continue;
+      if (!black) to((this.cur >> 4) * 16 + p); else if (p < 8) { this.gsure = true; this.pickSet("glane", p); }
+      else if (p > 8) { const q = Math.ceil(L / 16); if (q > 1) to(Math.min(L - 1, ((this.cur >> 4) + (p === 10 ? 1 : q - 1)) % q * 16 + this.cur % 16)); }
+    }
+  }
+  // la voie du FM-1 est inconnue en arrivant : la mettre une fois sur celle du téléphone
+  laneSync() { if (!this.gsure && this.sure && !this.nav && this.kind() === "glane") this.pickTo("glane", this.glane).catch(() => {}); }
   async pickTo(k, v) {
     let d = v - this[k]; const on = this.panel && this.sure && this.kind() === k && !this.nav; this.pickSet(k, v); if (k === "glane" && !on) this.gsure = false; if (!on || !d && (k !== "glane" || this.gsure)) return;
     const one = async (n) => { this.ours = performance.now() + 250; await this.enc(EN.K1, n).catch(() => {}); };
