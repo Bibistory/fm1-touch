@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Les pictos des outils : un trait, pas de remplissage, lisibles à 20 px
 const D = {
+  home: "M3.500 11.500L12 4l8.500 7.500M6 9.500V20h12V9.500M10 20v-6h4v6",
   hop: "M3 18v-3M21 18v-3M3 11c3-7 15-7 18 0M17.500 9.500l3.500 1.500 1-4M9 18h.01M15 18h.01", steps: "M3 17h3M8 17h3M13 17h3M18 17h3M4 9h15M15.500 5.500L19 9l-3.500 3.500",
   bar: "M4 4v16M20 4v16M8.500 9v6M12 9v6M15.500 9v6", note: "M9 18.500V5l9-1.500V16M9 18.500a2.700 2.300 0 1 1-5.400 0 2.700 2.300 0 0 1 5.400 0M18 16a2.700 2.300 0 1 1-5.400 0 2.700 2.300 0 0 1 5.400 0", bolt: "M13 2.500L5 13.500h6l-1 8 8-11h-6z",
   pad: "M4 4h16v16H4zM12 4v16M4 14h16", sliders: "M6 4v16M12 4v16M18 4v16M3.500 14h5M9.500 8h5M15.500 16h5",
