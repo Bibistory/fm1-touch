@@ -189,9 +189,9 @@ function mode(v) {
   build(); tabs(); if (son) go(); if (v === "mix") dev.go("GLO", FAM.GLO.pages[mixAt]); if (v === "arp") dev.go("ARP", FAM.ARP.pages[arpAt]);
   if (v === "jeu" || v === "mix" || v === "arp") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); mixPaint(); })().catch(() => {}); else if (!son) dev.readPerform().catch(() => {});
 }
-// la barre du haut, dans l'ordre des boutons du FM-1 : Home et MIX ARP SEQ, puis FX SEL ENV LFO EDIT. Punch FX n'existe que sur l'écran : il est à part, en bas
+// la barre du haut, dans l'ordre des boutons du FM-1 : Home et MIX ARP SEQ, puis FX SEL ENV LFO EDIT. Punch FX n'existe que sur l'écran : il est à part, un éclair sur une pastille
 const Z = (n) => ZONES.findIndex((z) => z[0] === n), NAV = [["Home", "son", 0], ["Mix", "mix"], ["Arp", "arp"], ["Séq", "seq"], null, ...["FX", "Scale", "Env", "LFO", "Engine"].map((n) => [n, "son", Z(n)]), ["Punch FX", "jeu"]].map((q) => {
-  if (!q) { $("nav").append(el("i")); return null; } const [n, v, z] = q, b = v === "jeu" ? $("px") : el("button", v === "seq" || v === "arp" || z ? "tr" : "", z === 0 ? ico("home") : n); if (v === "jeu") b.innerHTML = `${ico("bolt")}<span>${n}</span>`; else $("nav").append(b); if (z === 0) { b.id = "hm"; b.setAttribute("aria-label", n); }
+  if (!q) { $("nav").append(el("i")); return null; } const [n, v, z] = q, b = v === "jeu" ? $("px") : el("button", v === "seq" || v === "arp" || z ? "tr" : "", z === 0 ? ico("home") : n); if (v === "jeu") { b.innerHTML = ico("bolt"); b.setAttribute("aria-label", n); } else $("nav").append(b); if (z === 0) { b.id = "hm"; b.setAttribute("aria-label", n); }
   b.onclick = () => { if (v !== "son") return v === "jeu" && view === "jeu" ? leave() : mode(v); const again = !z && dev && view === "son" && !zone && $("sav").hidden && !snd.open; orbit = again && !orbit; sav?.close(); zone = z; snd.open = null; if (view !== "son") return mode("son"); page(); go(); }; return { b, v, z };
 });
 const lit = () => NAV.forEach((q) => { if (!q) return; q.b.setAttribute("aria-pressed", view === q.v && (q.v !== "son" || q.z === zone)); q.b.disabled = !!dev && !!q.z && !vis(ZONES[q.z][1], dev.eng).length; });
