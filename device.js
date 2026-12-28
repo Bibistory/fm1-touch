@@ -243,7 +243,7 @@ export class Device extends EventTarget {
     if (this.busy) return; this.busy = true;
     try {
       const a = await this.link.ask(C.TRANSPORT), p = !!a[1], c = !!a[2], m = a[4] || 0; if (c !== this.counting || m !== this.armed) { this.counting = c; this.armed = m; this.emit("rec"); } if (!this.hist.busy && !this.tooling) await this.hist.record(p || c ? m : 0); if (p !== this.playing) { this.playing = p; if (!p) this.stopHead(); this.emit("play"); }
-      this.miss = 0; if (this.staged.some(Boolean)) await this.readPerform(); if (this.loc?.page?.fm) await this.fmRead(this.sel);
+      this.miss = 0; if (this.staged.some(Boolean)) await this.readPerform(); if (this.loc?.page?.fm) await this.fmRead(this.sel); if (performance.now() - this.pt > 4000 && !this.hist.busy && !this.tooling && !this.lrun) await this.projRead();
     } catch (e) { if (!this.link.closed && (this.miss = (this.miss || 0) + 1) >= 3) this.lose(); } finally { this.busy = false; }
   }
   lose() { if (!this.gone) { this.close(); this.emit("lost"); } }
@@ -414,6 +414,26 @@ export class Device extends EventTarget {
   }
   readPerform() { return this.link.ask(C.PERFORM).then((a) => this.perf(a)); }
   // solo : les autres pistes coupées tout de suite, puis remises comme avant. Le journal survit à un câble arraché
+  // --- les quatre projets et les sons à soi (EDITOR_PROTOCOL.md, PROJ_NAME). Écrire dans la mémoire arrête la lecture
+  proj = null; pt = 0; wrote = 0;
+  projGot(a) { const [name, i] = str(a, 4), s = []; let j = i; for (let k = 0; k < 4; k++) { const [n, e] = str(a, j + 1); s.push({ used: !!a[j], name: n }); j = e; } const o = this.proj; this.proj = { cur: a[2] < 4 ? a[2] : -1, dirty: !!a[3], name, slots: s }; this.pt = performance.now(); this.emit("proj"); return o; }
+  async projRead() { const w = this.wrote, a = await this.link.ask(C.PROJ, [], { key: "pj" }), o = this.projGot(a), p = this.proj; if (o && w === this.wrote && p.cur >= 0 && p.cur !== o.cur && !p.dirty && JSON.stringify(o.slots) === JSON.stringify(p.slots)) await this.fresh(); }      // (ouvert avec les potards de SAVE)
+  async halt() { if (this.playing || this.counting) await this.transport(2); for (let i = 0; i < 20 && (this.playing || this.counting); i++) { await wait(50); await this.poll(); } }
+  async projSave(k, name) {
+    this.wrote++; await this.halt(); const b = [...name].map((c) => c.charCodeAt(0));
+    try { const a = await this.link.ask(C.PROJ, [1, k, ...b], { timeout: 9000, retries: 0 }); this.projGot(a); return a[1]; }
+    catch { this.projGot(await this.link.ask(C.PROJ, [], { timeout: 3000 })); const p = this.proj; return p.cur === k && !p.dirty && p.slots[k].name === name ? 0 : 2; }      // (réponse perdue : l'état dit si c'est écrit)
+  }
+  async projName(k, name) { this.wrote++; await this.halt(); const a = await this.link.ask(C.PROJ, [2, k, ...[...name].map((c) => c.charCodeAt(0))], { timeout: 9000, retries: 0 }); this.projGot(a); return !a[1]; }
+  async projOpen(k) { this.wrote++; await this.halt(); await this.link.ask(C.PROJECT, [0, k], { timeout: 9000, retries: 0 }); await wait(150); this.projGot(await this.link.ask(C.PROJ, [], { timeout: 3000 })); await this.fresh(); return this.proj.cur === k && !this.proj.dirty; }
+  // un autre morceau est là : tout relire. Ce qu'on savait de l'ancien, historique compris, ne vaut plus rien
+  async fresh() {
+    clearTimeout(this.rl); this.hist.past = []; this.hist.next = []; this.hist.pass.clear(); this.steps = Array.from({ length: 6 }, () => []); this.motion = []; this.user = []; this.lastArp = {}; this.arSrc = {}; this.solos.clear(); this.base0 = null; this.lists = null;
+    for (let i = 0; i < 6; i++) await this.dumpTrack(i); await this.dumpSel(); await this.readEngine(); await this.fmRead(this.sel, 1).catch(() => {}); for (let i = 0; i < 6; i++) await this.whose(i).catch(() => {}); await this.readPerform().catch(() => {}); clearTimeout(this.rl); this.settle(); this.emit("hist"); this.emit("reload");
+  }
+  async soundSave(k, name) { const t = this.sel; await this.halt(); const a = await this.link.ask(C.UPSTORE, [k, ...[...name].map((c) => c.charCodeAt(0)), 0], { timeout: 9000, retries: 0 }); await this.readUser(); await this.dumpTrack(t); await this.whose(t, true); this.emit("sound"); return !a[1]; }
+  async soundErase(k) { await this.halt(); const a = await this.link.ask(C.UPERASE, [k], { timeout: 9000, retries: 0 }); this.user = this.user.map((u) => u === k ? undefined : u); await this.readUser(); this.emit("sound"); return !a[1]; }
+
   solos = new Set(); base0 = null;
   async solo(t) {
     if (!this.solos.size) { if (this.staged.some(Boolean)) this.perf(await this.link.ask(C.PERFORM, [4])); this.base0 = [...this.mute]; }
@@ -529,7 +549,7 @@ export class Device extends EventTarget {
     const lab = PANEL_BTN.findIndex((m) => up >> m & 1);
     if (lab === B.HOME) { this.loc = { fam: null }; return this.emit("goto", this.loc); }
     const f = Object.keys(FAM).find((k) => FAM[k].btn === lab);
-    if (!f) { if (lab === B.SAVE) { this.loc = { fam: "?" }; this.sure = false; } return; }
+    if (!f) { if (lab === B.SAVE) { this.loc = { fam: "?" }; this.sure = false; this.emit("save"); } return; }
     const v = vis(f, this.eng); if (!v.length) return;
     const same = this.loc?.fam === f, old = this.lastPage?.[f], p = same ? this.after(v) : v.includes(old) ? old : v[0];
     this.at({ fam: f, page: p }, same ? this.sure : !!old && old === p); this.emit("goto", this.loc); if (p.fm) this.opSync();
