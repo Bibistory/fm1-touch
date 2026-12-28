@@ -17,7 +17,7 @@ import { bar, cl, drag, el, keys, makeKit } from "./kit.js";
 import { buildDeck, vizHead } from "./deck.js";
 import { buildHome } from "./home.js";
 import { buildMix } from "./mix.js";
-const $ = (i) => document.getElementById(i), APP = 44, LAUNCH = ["Boucle", "Mesure", "Temps", "Direct"], WHEN = ["à la fin de la boucle", "à la prochaine mesure", "au prochain temps", "tout de suite"];
+const $ = (i) => document.getElementById(i), APP = 45, LAUNCH = ["Boucle", "Mesure", "Temps", "Direct"], WHEN = ["à la fin de la boucle", "à la prochaine mesure", "au prochain temps", "tout de suite"];
 const KEEP = el("button", "", ib("lock", "Garder")), LQ = el("button"); KEEP.id = "keep"; LQ.id = "lq";
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, part = null, sav = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {}, kit = null, flat = null;      // kit : les cases debout ; flat : couchées
@@ -197,7 +197,7 @@ const full = () => { if (!document.fullscreenElement && matchMedia("(pointer:coa
 $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
 $("fs").onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); };
 document.addEventListener("fullscreenchange", () => { $("fs").hidden = !!document.fullscreenElement; }); if (matchMedia("(display-mode:fullscreen)").matches) $("fs").hidden = true;
-document.addEventListener("contextmenu", (e) => e.preventDefault()); mode("son"); $("hi").append(el("p", "ver", `Version 2, ${APP}`));
+document.addEventListener("contextmenu", (e) => e.preventDefault()); mode("son"); $("hi").append(el("p", "ver", `App ${APP}`));
 // en venant de l'autre version : la connexion reprend, et le premier doigt rend le plein écran et le son
 if (/^#(go|demo)$/.test(location.hash)) { const d = location.hash === "#demo"; history.replaceState(null, "", location.pathname); addEventListener("pointerup", () => { full(); demo?.sound(); }, { once: true }); connect(d); }
 if ("serviceWorker" in navigator) {

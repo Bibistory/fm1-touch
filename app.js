@@ -21,7 +21,7 @@ const quant = () => { const b = $("lq"), l = dev.launch; if (b.l === l) return; 
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-const APP = 44; let sav = null; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
+const APP = 45; let sav = null; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
 
 // --- branchement
 async function connect(isDemo) {
@@ -344,7 +344,7 @@ $("fs").onclick = () => { document.fullscreenElement ? document.exitFullscreen()
 document.addEventListener("fullscreenchange", () => { $("fs").hidden = !!document.fullscreenElement; }); if (matchMedia("(display-mode:fullscreen)").matches) $("fs").hidden = true;
 document.addEventListener("contextmenu", (e) => e.preventDefault()); mode("son");
 // une nouvelle version : avant la connexion, la page se recharge ; en plein jeu, elle le dit seulement
-$("hi").append(el("p", "ver", `Version ${APP}`));
+$("hi").append(el("p", "ver", `App ${APP}`));
 // en venant de la version 2 : la connexion reprend, et le premier doigt rend le plein écran et le son
 if (/^#(go|demo)$/.test(location.hash)) { const d = location.hash === "#demo"; history.replaceState(null, "", location.pathname); addEventListener("pointerup", () => { full(); demo?.sound(); }, { once: true }); connect(d); }
 if ("serviceWorker" in navigator) {
