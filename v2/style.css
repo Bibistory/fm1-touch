@@ -27,6 +27,8 @@ header{grid-area:1/2;display:flex;align-items:stretch;padding-left:var(--dmg);mi
 .tk{display:grid;align-content:center;gap:1px;padding-left:9px;text-align:left;color:var(--c)}
 .tk b{font-size:24px;font-weight:600;line-height:1;font-stretch:100%}.tk span{font-size:11.5px;white-space:nowrap;font-stretch:78%}
 .tk[aria-pressed=true]{background:var(--c);color:#000}
+/* FOLLOW : cette piste se transpose sur une autre, dont voici le numéro et la couleur */
+.tk{position:relative}.tk u{position:absolute;right:4px;top:5px;padding:3px 5px;border-radius:9px;font-size:12.5px;font-weight:600;line-height:1;text-decoration:none;background:var(--w);color:#000}.tk[aria-pressed=true] u{background:#000;color:var(--w)}
 .mu{display:grid;place-items:center}.mu i{width:24px;height:24px;border-radius:50%;border:2px solid var(--c);background:var(--c)}
 .mu[aria-pressed=false] i{background:none;opacity:.7}.mu.wait i{animation:blink .4s steps(2,jump-none) infinite}@keyframes blink{to{opacity:.15}}
 

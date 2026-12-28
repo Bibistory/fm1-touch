@@ -162,7 +162,7 @@ export class Device extends EventTarget {
   }
 
   // --- écriture
-  send(t, id, v) { if (t < 0) return this.link.ask(C.SET, [1, id, ...v14(v)], { key: "g" + (G + id) }).catch(() => {}); return this.link.ask(C.TPARAM, [t | (id & 128 ? 64 : 0), id & 127, ...v14(v)], { key: `p${t}:${id}` }).catch(() => {}); }
+  send(t, id, v) { if (id === 135 && t >= 0) this.emit("mix"); if (t < 0) return this.link.ask(C.SET, [1, id, ...v14(v)], { key: "g" + (G + id) }).catch(() => {}); return this.link.ask(C.TPARAM, [t | (id & 128 ? 64 : 0), id & 127, ...v14(v)], { key: `p${t}:${id}` }).catch(() => {}); }
   set(x, v) {
     if (x >= FM) return this.fmSet(x - FM, v); const d = this.dsc(x); if (!d || d.max <= d.min) return;
     v = Math.max(d.min, Math.min(d.max, Math.round(v)));

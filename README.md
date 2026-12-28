@@ -25,7 +25,7 @@
 Dans `v2/` : le même moteur, un autre écran. On passe de l'une à l'autre à la connexion ou dans Save, et la connexion reprend toute seule. Sons, morceaux et combos gardés sur le téléphone sont communs.
 
 - Un aplat est une valeur ou un choix, un rond ou une gélule est ce qui joue. Fond noir pur, ni cadre ni case grise.
-- **À gauche** : les six pistes ; le numéro choisit, le rond coupe. **En haut** : les écrans en trois groupes, dans l'ordre des boutons du FM-1, puis Save, le son et sa gamme. **En bas** : lecture, REC, métronome, les sous-menus de l'écran au-dessus de SELECT, annuler et rétablir. Le coin en haut à gauche reste vide.
+- **À gauche** : les six pistes ; le numéro choisit, le rond coupe ; « ↳5 » signale une piste qui suit la 5 (Scale, Follow). **En haut** : les écrans en trois groupes, dans l'ordre des boutons du FM-1, puis Save, le son et sa gamme. **En bas** : lecture, REC, métronome, les sous-menus de l'écran au-dessus de SELECT, annuler et rétablir. Le coin en haut à gauche reste vide.
 - **Une page du FM-1 à la fois** : le dessin à gauche, ses quatre potards en colonnes à droite. Tirer règle, toucher va à l'endroit touché, aimanté aux repères.
 - **Arp** : ses deux pages ensemble ; les potards tiennent celle en couleur, la grise se règle au doigt sans changer de page.
 - **Home** : les motifs des six pistes en partition. Toucher une portée la choisit, une seconde fois ouvre ses notes.

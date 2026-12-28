@@ -2,7 +2,7 @@
 // Version 2 : même moteur que la version 1 (device.js et les siens, à la racine), autre écran.
 // Les aplats sont des valeurs, les ronds et les gélules ce qui joue. À gauche les six pistes, en bas tout le reste, au milieu une chose à la fois.
 import { Device } from "../device.js";
-import { COL, E, FAM, FX, MASTER, P, ZONES, engOf, show, vis } from "../skiff.js";
+import { COL, E, FAM, FX, MASTER, P, ZONES, engOf, isDrum, show, vis } from "../skiff.js";
 import { buildCombos, comboBar, st as cst } from "../combo.js";
 import { Live, buildLive } from "../live.js";
 import { buildPads } from "../pads.js";
@@ -52,7 +52,7 @@ function listen() {
   on("head", () => { if (view === "son") vizHead(); if (view === "mix" && mixAt === 4) mixUI.head(); });
   on("rung", (t) => { if (view === "son" && t === dev.sel) vizHead(); ring(t); }); on("heard", (e) => { if (view === "arp") arpHear(e); }); on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); });
   on("changed", ({ x }) => {
-    if (x === E && usr !== !!dev.eng.usr) { usr = !usr; if (view === "son") page(true); } if (x === P.ROOT || x === P.SCALE) sndSync(); seen = [x, performance.now()];
+    if (x === E && usr !== !!dev.eng.usr) { usr = !usr; if (view === "son") page(true); } if (x === P.ROOT || x === P.SCALE) sndSync(); if (x === 135) tabs(); seen = [x, performance.now()];
     if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); if (x >= E && x < E + 8) paint.get("fm")?.(); mixPaint();
   });
   on("mix", () => { mixPaint(); tabs(); }); on("play", play);
@@ -95,14 +95,15 @@ const sonTurn = () => { const f = fam(); if (!f || dev.loc?.page?.fm && [E, E + 
 const mixTurn = () => { if (dev.loc?.fam !== "GLO") return; const i = turned("GLO"); if (i >= 0 && i !== mixAt) mixTo(i); }, arpTurn = () => { const i = turned("ARP"); if (i >= 0) arpTo(i); };
 
 // --- les six pistes : le numéro la choisit, le rond la coupe. Plein il joue, vide il est muet, il bat quand une coupure attend son heure
-$("tr").innerHTML = COL.map((c) => `<div style="--c:${c}"><button class="tk"><b></b><span></span></button><button class="mu"><i></i></button></div>`).join("");
+$("tr").innerHTML = COL.map((c) => `<div style="--c:${c}"><button class="tk"><b></b><u hidden></u><span></span></button><button class="mu"><i></i></button></div>`).join("");
 const TR = [...$("tr").children].map((r, i) => {
   const [t, m] = r.children, tap = (b, f) => { b.onpointerdown = f; b.onclick = (e) => { if (!e.detail) f(); }; }; t.firstChild.textContent = i + 1;
   tap(t, () => { if (!dev) return; if (view === "seq") seqUI?.track(i); if (dev.sel !== i) dev.select(i).then(tabs).catch(() => {}); }); tap(m, () => { dev?.toggle(i).catch(() => {}); }); return { t, m };
 });
 function tabs() {
   if (!dev) return; recs(); $("app").style.setProperty("--t", COL[dev.sel]); $("snd").style.setProperty("--c", COL[dev.sel]);
-  TR.forEach(({ t, m }, i) => { const n = dev.engines[dev.t[i].eng], off = !!dev.mute[i]; t.setAttribute("aria-pressed", i === dev.sel); if (t.lastChild.textContent !== n) { t.lastChild.textContent = n; t.setAttribute("aria-label", `Piste ${i + 1}, ${n}`); } m.classList.toggle("wait", !!dev.staged[i]); m.setAttribute("aria-pressed", !off); m.setAttribute("aria-label", `Piste ${i + 1} : ${off ? "coupée" : "joue"}`); });
+  TR.forEach(({ t, m }, i) => { const n = dev.engines[dev.t[i].eng], f = isDrum(dev.t[i].eng) ? 0 : dev.t[i].p[135] || 0, w = f && f !== i + 1 ? f : 0, off = !!dev.mute[i]; t.setAttribute("aria-pressed", i === dev.sel); const l = `Piste ${i + 1}, ${n}${w ? `, suit la piste ${w}` : ""}`;
+    if (t.getAttribute("aria-label") !== l) { t.setAttribute("aria-label", l); t.lastChild.textContent = n; const u = t.children[1]; u.hidden = !w; u.textContent = w ? `↳${w}` : ""; if (w) u.style.setProperty("--w", COL[w - 1]); } m.classList.toggle("wait", !!dev.staged[i]); m.setAttribute("aria-pressed", !off); m.setAttribute("aria-label", `Piste ${i + 1} : ${off ? "coupée" : "joue"}`); });
 }
 const calm = matchMedia("(prefers-reduced-motion:reduce)"); function ring(t) { const e = TR[t]?.m.firstChild; if (e && !calm.matches && !dev.mute[t]) e.animate([{ scale: 1.3 }, { scale: 1 }], { duration: 180, easing: "ease-out" }); }
 
