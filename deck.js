@@ -178,7 +178,7 @@ export function buildDeck(root, { dev, el, drag, keys, pad, pick, long, times, l
   if (fm6) {                                 // un onglet par écran : deux fenêtres du FM-1 à la fois
     const T = [["ma", "Macros"], ["to", "Tone"], ["en", "Env"], ["ke", "Keys"], ["al", "Algo"], ["pi", "Pitch"], ["lf", "LFO"], ["vo", "Voix"]]; L.style.setProperty("--n", T.length);
     for (const [k, n] of T) { const w = el("div", "dc one"), a = el("button", "nm", `<b>${n}</b>`); a.qs = pages.filter((q) => grp(q) === k); a.onclick = () => { if (!a.qs.includes(at)) open(a.qs[0]); }; w.append(a); L.append(w); }
-  } else L.style.setProperty("--n", pages.length); if (pages.length < 5) L.classList.add("few");
+  } else L.style.setProperty("--n", 7); L.classList.add(fm6 || edit || two ? "tb" : pages.length < 5 ? "w2" : "sw");
   if (!fm6) for (const q of pages) {
     const w = el("div", "dc"), a = el("button", "nm", `<b>${q.n === 21 && pages.some((p) => p.n === 19) ? "Pan" : q.n === 19 ? "Tune · Decay" : edit ? pageName(q, dev.t[dev.sel].eng) : q.t}</b>`), m = el("button", "mu"); a.q = q; a.onclick = () => open(q); w.append(a, m); L.append(w); if (edit || two) {
       m.remove(); w.classList.add("one"); if (!q.env) continue; L.classList.add("evs"); const s = el("small"); a.append(s);

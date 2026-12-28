@@ -233,7 +233,7 @@ export class Device extends EventTarget {
       if (this.ready) { this.emit("changed", { x: x >= this.pe && x < G ? E + x - this.pe : x }); if (x === P.ITYPE) this.readInsert().then(() => this.emit("page"), () => {}); }
     } else if (c === C.TCHANGED) {
       const t = this.t[a[0]]; if (!t) return; t.p[a[1]] = rd(a, 2); if (a[1] === P.MUTE) this.mute[a[0]] = !!rd(a, 2); this.emit("mix");
-    } else if (c === C.STEP) { if ((a[1] ?? this.sel) === this.sel) this.stepSeen(a[0]); if (this.stepsOn) this.readStep(a[1] ?? this.sel, a[0]).catch(() => {});
+    } else if (c === C.STEP) { if ((a[1] ?? this.sel) === this.sel) this.stepSeen(a[0]); this.readStep(a[1] ?? this.sel, a[0]).catch(() => {});      // tout de suite, quel que soit l'écran : une prise se voit pendant qu'on joue
     } else if (c === C.RELOAD && this.ready) { clearTimeout(this.rl); this.rl = setTimeout(() => this.refresh(true).catch(() => {}), 60); }
   }
   async poll() {
@@ -279,7 +279,8 @@ export class Device extends EventTarget {
     try {
       for (let r = 0; this.stepsOn && !this.gone; r++) {
         const now = this.stepsOn; await this.dumpTrack(r % 6).catch(lostOne); this.emit("mix");
-        for (let k = 0; k < 6 && this.stepsOn === now; k++) { const t = (now.first + k) % 6, [a, b] = now.range || [0, this.t[t].p[P.SLEN]]; for (let i = a; i < b && this.stepsOn === now; i++) { const had = this.steps[t][i]; await this.readStep(t, i).catch(lostOne); if (had) await wait(12); } }
+        for (let k = 0; k < 6 && this.stepsOn === now; k++) { const t = (now.first + k) % 6; if (this.armed && this.playing && !(this.armed >> t & 1)) continue;      // pendant une prise, seulement les pistes qui enregistrent
+          const [a, b] = now.range || [0, this.t[t].p[P.SLEN]]; for (let i = a; i < b && this.stepsOn === now; i++) { const had = this.steps[t][i]; await this.readStep(t, i).catch(lostOne); if (had) await wait(12); } }
       }
     } catch { /* câble : poll s'en charge */ } finally { this.reading = false; this.stepsOn = null; }
   }

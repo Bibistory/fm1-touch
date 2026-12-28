@@ -3,7 +3,7 @@
 // Notes : la piste choisie en grille, toutes les voies d'une batterie ou les notes d'un synthé, sous ses quatre réglages.
 // Un tap pose ou retire, un glissé déplace une note ; « 6 pistes » montre les pas de tout le monde.
 // Un motif long se lit par pages de 16 pas : chaque page montre ses notes, un tap y va, et « Suivre » les tourne en lecture.
-import { ib } from "./icons.js";
+import { ib, ico } from "./icons.js";
 import { FAM, P, SCALES, icon, LNOTE, laneOf as lane } from "./skiff.js";
 import { nameOf } from "./deck.js";
 import { roll as mini } from "./home.js";
@@ -45,7 +45,11 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
   }
   const inKey = (t, n) => { const p = dev.t[t].p, sc = SCALES[p[P.SCALE]] || SCALES[0]; return sc.length > 11 ? !BLACK.includes(n % 12) : sc.includes((n - p[P.ROOT] + 144) % 12); };
   // une note posée hors de vue : la vue s'ouvre, sauf si le doigt l'a placée
-  const lost = () => { if (top !== null || !rows.length) return false; const q = noteRows(zoom); if (q.n === rows.length && q.rows[0] === rows[0].note) return false; const v = usedOf(zoom), hid = (a, b) => v.filter((k) => k > a || k < b).length; return hid(rows[0].note, rows.at(-1).note) > hid(q.rows[0], q.rows.at(-1)) || big || late; };
+  // pendant une prise, elle s'ouvre toujours : ce qu'on joue doit se voir
+  const lost = () => {
+    if (!rows.length || top !== null && !dev.armed) return false; const was = top; top = null; const q = noteRows(zoom), v = usedOf(zoom), hid = (a, b) => v.filter((k) => k > a || k < b).length;
+    const l = !(q.n === rows.length && q.rows[0] === rows[0].note) && (hid(rows[0].note, rows.at(-1).note) > hid(q.rows[0], q.rows.at(-1)) || was === null && (big || late)); if (!l) top = was; return l;
+  };
   // fait glisser la vue de k lignes sans rien reconstruire
   function slide(i) { const { all: l, n } = noteRows(zoom); i = Math.max(n - 1, Math.min(l.length - 1, i)); top = l[i]; if (n !== rows.length) return lay(); rows.forEach((q, y) => { q.note = l[i - y]; keyOf(y); }); all(); marks(); }
   // la touche de gauche : son do, sa couleur, sa ligne dans la gamme
@@ -73,14 +77,14 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
     dev.watchSteps(zoom === null ? [mem.pg * 16, mem.pg * 16 + 16] : [0, len(zoom)], zoom ?? 0);
     if (zoom !== null) { if (mem.sel.some((i) => i >= len(zoom))) mem.sel = [0, 0]; pat = buildPat(dev, tab, { area, ...o, foot: el("div"), head: el("div"), grid: { page: () => { if (performance.now() - born > 1500) pause(); draw(); }, marks, front, lane: laneTo } }); strip(nums); }
     head.innerHTML = ""; const btn = (h, f, a) => { const b = el("button", "", h); b.onclick = f; if (a !== undefined) b.setAttribute("aria-pressed", a); head.append(b); return b; };
-    if (zoom !== null) { const b = btn(ib(dev.hop ? "hop" : "steps", dev.hop ? "Notes" : "Pas"), () => { dev.hop = !dev.hop; say(dev.hop ? "Potard PRESETS : de note en note." : "Potard PRESETS : pas à pas."); draw(); }, dev.hop); b.setAttribute("aria-label", "Potard PRESETS : de note en note"); b.classList.add("hp"); }
+    let hp = null; if (zoom !== null) { const b = btn(ib(dev.hop ? "hop" : "steps", dev.hop ? "Notes" : "Pas"), () => { dev.hop = !dev.hop; say(dev.hop ? "Potard PRESETS : de note en note." : "Potard PRESETS : pas à pas."); draw(); }, dev.hop); b.setAttribute("aria-label", "Potard PRESETS : de note en note"); b.classList.add("hp"); hp = b; }
     if (zoom === null || n < 2) btn(ib("six", "6 pistes"), () => { six = !six; draw(); }, six);
     if (zoom !== null && n > 1) pagesMap(n);
     else if (n > 1) for (let i = 0; i < n; i++) btn(`${i * 16 + 1}`, () => { mem.pg = i; if (zoom !== null) aim(i * 16); draw(); }, i === mem.pg).setAttribute("aria-label", `Pas ${i * 16 + 1} à ${i * 16 + 16}`);
     // Zoom et Effacer agissent sur le clavier : à côté de lui. Sans clavier (6 pistes), Effacer reste en haut
-    const T = zoom === null ? head : el("div", "tl"), act = (h, f, a) => { const b = btn(h, f, a); T.append(b); return b; }; if (T !== head) body.append(T);
+    const T = zoom === null ? head : el("div", "tl"), act = (h, f, a) => { const b = btn(h, f, a); T.append(b); return b; }; if (T !== head) { T.append(hp); body.append(T); }
     if (zoom !== null && !drum(zoom) && !wipe) act(ib("zoom", "Zoom"), () => { big = !big; top = null; draw(); }, big).setAttribute("aria-label", "Grandes lignes, pour toucher les notes");
-    if (wipe) act(ib("bin", "Tout"), () => erase([0, 1, 2, 3, 4, 5])).className = "er"; act(wipe ? ib("ok", "Fini") : ib("gum", "Effacer"), () => { wipe = !wipe; draw(); }, wipe);
+    if (wipe) { act(`${ico("bin")}<span>Piste ${dev.sel + 1}</span>`, () => erase([dev.sel])).className = "er"; if (zoom === null) act(ib("bin", "Tout"), () => erase([0, 1, 2, 3, 4, 5])).className = "er"; } act(wipe ? ib("ok", "Fini") : ib("gum", "Effacer"), () => { wipe = !wipe; draw(); }, wipe);
     lay(); geo = key(); mix(); sync();
   }
   // la carte des mesures : le motif entier (ou la courbe d'automation), la page en cours, et « Suivre ». src : le dessin
@@ -234,5 +238,5 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
   }
   const st = ({ detail: { t, i } }) => { if (tab > 1) return; if (roll()) { if (t === zoom) rf ||= requestAnimationFrame(() => { rf = 0; if (roll()) { if (!fing.size && lost()) lay(); else all(); marks(); latch(); sync(); } }); return; } if (i >> 4 !== mem.pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
   dev.addEventListener("step", st); dev.addEventListener("head", heads); const gl = () => { pat?.mix(); marks(); }; dev.addEventListener("glane", gl); dev.addEventListener("play", started); draw();
-  return { wiping: () => wipe && tab < 2, wipe(i) { if (!wipe || tab > 1) return false; erase([i]); return true; }, off() { pat?.off(); clearTimeout(ls); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); dev.removeEventListener("play", started); cancelAnimationFrame(rf); }, mix, track(i) { if (six && tab < 2) { six = false; if (dev.sel === i) draw(); } }, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; if (o < 2 && i < 2 && i >= 0 && !six) { if (i !== o) front(i, true); return; } setTab(i); if (o !== tab) draw(); } };
+  return { off() { pat?.off(); clearTimeout(ls); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); dev.removeEventListener("play", started); cancelAnimationFrame(rf); }, mix, track(i) { if (six && tab < 2) { six = false; if (dev.sel === i) draw(); } }, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; if (o < 2 && i < 2 && i >= 0 && !six) { if (i !== o) front(i, true); return; } setTab(i); if (o !== tab) draw(); } };
 }

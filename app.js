@@ -14,7 +14,7 @@ const quant = () => { const b = $("lq"), l = dev.launch; if (b.l === l) return; 
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-const APP = 30; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
+const APP = 31; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
 
 // --- branchement
 async function connect(isDemo) {
@@ -155,8 +155,8 @@ function tabs() { recs(); spk(); [...$("tr").children].forEach((b, i) => { b.set
 const goZone = (i) => { zone = i; snd.open = null; if (view !== "son") return mode("son"); page(); open(); }; $("m0").onclick = () => goZone(0);
 NAV.innerHTML = ZONES.slice(1).map((z) => `<button><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${z[2]}"/></svg>${z[0]}</button>`).join(""); [...NAV.children].forEach((b, i) => { b.onclick = () => goZone(i + 1); });
 // la colonne des haut-parleurs, au même endroit partout : allumé, la piste joue ; barré, elle est coupée. En mode « Effacer » de Séq, elle vide la piste
-$("sp").innerHTML = COL.map((c) => `<button style="--c:${c}"></button>`).join(""); [...$("sp").children].forEach((b, i) => { const f = () => { if (dev && !(view === "seq" && seqUI?.wipe(i))) dev.toggle(i).catch(() => {}); }; b.onpointerdown = f; b.onclick = (e) => { if (!e.detail) f(); }; });
-function spk() { if (!dev) return; const w = view === "seq" && seqUI?.wiping(); [...$("sp").children].forEach((b, i) => { const m = !!dev.mute[i], k = w ? "bin" : m ? "off" : "on"; if (b.k !== k) { b.k = k; b.innerHTML = ico(k); } b.classList.toggle("off", m && !w); b.classList.toggle("wait", !!dev.staged[i]); b.classList.toggle("er", !!w); b.setAttribute("aria-pressed", !m); b.setAttribute("aria-label", w ? `Effacer la piste ${i + 1}` : `Piste ${i + 1} : ${m ? "coupée" : "joue"}`); }); }
+$("sp").innerHTML = COL.map((c) => `<button style="--c:${c}"></button>`).join(""); [...$("sp").children].forEach((b, i) => { const f = () => { if (dev) dev.toggle(i).catch(() => {}); }; b.onpointerdown = f; b.onclick = (e) => { if (!e.detail) f(); }; });
+function spk() { if (!dev) return; [...$("sp").children].forEach((b, i) => { const m = !!dev.mute[i], k = m ? "off" : "on"; if (b.k !== k) { b.k = k; b.innerHTML = ico(k); } b.classList.toggle("off", m); b.classList.toggle("wait", !!dev.staged[i]); b.setAttribute("aria-pressed", !m); b.setAttribute("aria-label", `Piste ${i + 1} : ${m ? "coupée" : "joue"}`); }); }
 $("tr").innerHTML = COL.map((c, i) => `<button style="--c:${c}" aria-label="Piste ${i + 1}"></button>`).join(""); [...$("tr").children].forEach((b, i) => { const f = () => { if (view === "seq") seqUI?.track(i); if (dev.sel !== i) dev.select(i).then(tabs).catch(() => {}); }; b.onpointerdown = f; b.onclick = (e) => { if (!e.detail) f(); }; });
 
 // --- Jeu. Un effet : tenir pour l'entendre, glisser pour doser, lâcher pour le rendre
