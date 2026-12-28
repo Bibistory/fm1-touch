@@ -6,7 +6,7 @@ import * as lib from "./lib.js";
 const L = "ABCD", MIN = 2500;
 const clean = (s) => s.toUpperCase().normalize("NFD").replace(/[^\x20-\x7e]/g, "").trim().slice(0, 12);
 
-export function buildSave(B, Z, { dev, el, say, idle }) {
+export function buildSave(B, Z, { dev, el, say, idle, other }) {
   let tab = 0, songs = null, full = 0, busy = false, armed = null, at, edit = null, sig = "";
   const P = () => dev.proj, me = () => dev.ups.find((u) => u.slot === dev.sound().slot && dev.sound().slot !== undefined);
   // où va le gros bouton : le projet en cours, sinon la première place libre ; -1, tout est pris
@@ -74,7 +74,7 @@ export function buildSave(B, Z, { dev, el, say, idle }) {
   };
   const draw = () => {
     if (Z.hidden) return; const old = Z.querySelector(".my,.sv3")?.scrollTop, typed = Z.querySelector(".sv2 input")?.value; Z.innerHTML = ""; const h = el("div", "svh"), R = el("div", ["sv1", "sv2", "sv1 sv3"][tab]); Z.classList.toggle("wt", busy);
-    ["Tout le morceau", `Le son de la piste ${dev.sel + 1}`, "Sur le téléphone"].forEach((n, i) => { const b = button(n, "", () => { tab = i; armed = edit = null; draw(); }); b.setAttribute("aria-pressed", i === tab); h.append(b); }); h.append(button("Fermer", "x", close)); Z.append(h);
+    ["Tout le morceau", `Le son de la piste ${dev.sel + 1}`, "Sur le téléphone"].forEach((n, i) => { const b = button(n, "", () => { tab = i; armed = edit = null; draw(); }); b.setAttribute("aria-pressed", i === tab); h.append(b); }); if (other) h.append(button(other.name, "vs", other.go)); h.append(button("Fermer", "x", close)); Z.append(h);
     if (!P()) return Z.append(el("p", "", "Lecture des projets…")); [song, sound, shelf][tab](R); if (tab === 1 && armed && typed !== undefined) R.querySelector("input").value = typed; if (old) { const m = Z.querySelector(".my,.sv3"); if (m) m.scrollTop = old; }
   };
   // le point sur le bouton : des changements pas encore sauvegardés

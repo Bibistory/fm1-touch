@@ -20,6 +20,16 @@
 - **Punch FX** : six pistes, trois effets tenus par piste, effets sur tout le mix. Les réglages d'origine reviennent au lâcher. Un second appui sur Punch FX revient à la page où est le FM-1.
 - **Démo sans synthé** : le firmware Skiff compilé en WebAssembly (`demo/`).
 
+## Version 2
+
+Dans `v2/` : le même moteur, un autre écran. On passe de l'une à l'autre à la connexion ou dans Save, et la connexion reprend toute seule. Sons, morceaux et combos gardés sur le téléphone sont communs.
+
+- Un aplat est une valeur ou un choix, un rond ou une gélule est ce qui joue. Fond noir pur, ni cadre ni case grise.
+- **À gauche** : les six pistes ; le numéro choisit, le rond coupe. **En bas** : lecture, REC, métronome, puis tous les écrans. Le coin en haut à gauche reste vide.
+- **Une page du FM-1 à la fois** : le dessin à gauche, ses quatre potards en colonnes à droite. Tirer règle, toucher va à l'endroit touché, aimanté aux repères.
+- **Home** : les motifs des six pistes en partition. Toucher une portée la choisit, une seconde fois ouvre ses notes.
+- `kit.js` les réglages en aplats, `deck.js` les pages du son, `home.js`, `mix.js`, `app.js` le reste. Police Mona Sans, OFL (`OFL-MonaSans.txt`).
+
 Pages statiques, sans construction : servir le dossier en HTTPS. `demo/build.sh <clone de skiff>` refait `demo.wasm`.
 
 Licence GPL-3.0-only. La démo et les tables viennent de [Skiff](https://github.com/illuminus5/skiff) (commit 8df2d05), GPL-3.0. Police Barlow Condensed, OFL.

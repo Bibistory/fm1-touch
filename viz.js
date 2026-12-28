@@ -4,6 +4,8 @@
 import { BEATS, SCALE, SL_PAT, chordName, chordOf, explain, nameOf } from "./deck.js";
 import { COL, G, P, isDrum, laneOf, show } from "./skiff.js";
 import { CUTOFF_HZ } from "./tables.js";
+// la version 2 (v2/) a sa police et son fond
+const FACE = globalThis.FM1_FACE || '"Barlow Condensed"', WIDE = globalThis.FM1_FACE ? "semi-condensed " : "", GROUND = globalThis.FM1_GROUND || "#1c1c1c";
 const K = ["#a97cff", "#ff5fae", "#ffd21f", "#ff7a1a"], INK = "#f6f4ec", DIM = "#a3aaa4", LINE = "#ffffff38", DMODE = G + 27;
 const TAP = [24, 12, 6, 3, 8, 4, 48, 96, 192, 384, 18, 9, 36];       // DTIME, en sixièmes de double croche (ui_pgraph.c DLY_6TH)
 
@@ -51,7 +53,7 @@ export function buildViz(dev, { el, pick }, kind) {
   // une mesure : les temps en blanc, les contretemps retardés par SWING, un repère où ils tomberaient tout droit
   const global = () => {
     const sw = v(1), L = 14, c = (W - 28) / 16, bw = Math.max(5, c * .56), base = H - 30, h = base - 84, now = dev.playing && dev.tick !== null ? Math.floor(dev.tick / 6) % 16 : -1;
-    text(String(v(0)), L, 44, K[0]); const bx = L + x.measureText(String(v(0))).width + 6; x.font = '600 17px "Barlow Condensed",sans-serif'; text("BPM", bx, 44, DIM); text(`SWING ${50 + Math.floor(sw / 5)}:${50 - Math.floor(sw / 5)}`, W - 14, 44, K[1], "right");
+    text(String(v(0)), L, 44, K[0]); const bx = L + x.measureText(String(v(0))).width + 6; x.font = `600 ${WIDE}17px ${FACE},sans-serif`; text("BPM", bx, 44, DIM); text(`SWING ${50 + Math.floor(sw / 5)}:${50 - Math.floor(sw / 5)}`, W - 14, 44, K[1], "right");
     for (let i = 0; i < 16; i++) { const X = L + i * c, a = i % 4 ? i % 2 ? 40 : 52 : 74, o = i % 2; if (o) box(X, base + 4, bw, 3, DIM); box(X + (o ? sw * .052 * c / 13 : 0), base - h * a / 74, bw, h * a / 74, i === now ? K[3] : o ? K[1] : i % 4 ? K[0] : INK); if (i % 4 === 0) text(String(i / 4 + 1), X, H - 8, DIM); }
   };
   // --- FX. pv : un réglage de la piste ; beat : où en est la lecture, en temps
@@ -107,9 +109,9 @@ export function buildViz(dev, { el, pick }, kind) {
   const piano = (lo, n, X, Y, w, h, hue, named) => {
     const wh = [], bl = []; for (let i = lo; i < lo + n; i++) (BK.includes(i % 12) ? bl : wh).push(i); const c = w / wh.length, now = performance.now(), lit = (k) => { const s = dev.rung[dev.sel]; return now - s.at < 260 && s.ns.some((q) => n > 12 ? q === k : q % 12 === k % 12); };
     x.textAlign = "center"; for (const k of wh) { const i = wh.indexOf(k), q = hue(k); box(X + i * c, Y, c - 3, h, lit(k) ? INK : q || OFFC); if (named && q) text(NN[k % 12], X + (i + .5) * c - 1.5, Y + h - 9, "#0b0d0c", "center"); }
-    for (const k of bl) { const i = wh.filter((q) => q < k).length, q = hue(k), bw = c * .72; box(X + i * c - bw / 2 - 4, Y, bw + 5, h * .6 + 3, "#1c1c1c"); box(X + i * c - bw / 2 - 1.5, Y, bw, h * .6, lit(k) ? INK : q || "#0c0c0c"); if (named && q) text(NN[k % 12], X + i * c - 1.5, Y + h * .6 - 8, "#0b0d0c", "center"); }
+    for (const k of bl) { const i = wh.filter((q) => q < k).length, q = hue(k), bw = c * .72; box(X + i * c - bw / 2 - 4, Y, bw + 5, h * .6 + 3, GROUND); box(X + i * c - bw / 2 - 1.5, Y, bw, h * .6, lit(k) ? INK : q || "#0c0c0c"); if (named && q) text(NN[k % 12], X + i * c - 1.5, Y + h * .6 - 8, "#0b0d0c", "center"); }
   };
-  const big = (s, c, Y = 32) => { x.font = '700 27px "Barlow Condensed",sans-serif'; text(s, 14, Y, c); x.font = '600 17px "Barlow Condensed",sans-serif'; };
+  const big = (s, c, Y = 32) => { x.font = `700 ${WIDE}27px ${FACE},sans-serif`; text(s, 14, Y, c); x.font = `600 ${WIDE}17px ${FACE},sans-serif`; };
   const inScale = (k) => SCALE[pv(26)] >> ((k - pv(25)) % 12 + 12) % 12 & 1;
   // la gamme sur une octave, puis l'accord que donne chacune de ses notes
   const scale = () => {
@@ -140,7 +142,7 @@ export function buildViz(dev, { el, pick }, kind) {
   const PG = kind === "scl" ? [scale, chord, follow] : fx ? [() => delay([K[1], K[2], K[3], K[0]], v(7) ? Math.sqrt(pv(P.DLY) / 127) : 0), () => delay([K[1], K[2], K[3], K[0]], v(7) ? Math.sqrt(pv(P.DLY) / 127) : 0), () => reverb([K[1], K[2], K[3]], Math.sqrt(pv(P.REV) / 127)), drive, insert, slicer, duck] : [() => delay(K, v(7) / 127), () => reverb(K, 1), chorus, global];
   const show1 = () => {
     raf = 0; if (!Z.isConnected) return; const d = devicePixelRatio || 1, r = cv.getBoundingClientRect(), w = Math.floor(r.width), h = Math.floor(r.height); if (w < 40 || h < 40) return; if (w !== W || h !== H) { W = w; H = h; cv.width = w * d; cv.height = h * d; }
-    x = cv.getContext("2d"); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); x.lineJoin = x.lineCap = "round"; x.font = `600 ${!kind && page === 4 ? 40 : 17}px "Barlow Condensed",sans-serif`; PG[page - 1](); if (live()) raf = requestAnimationFrame(show1);
+    x = cv.getContext("2d"); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); x.lineJoin = x.lineCap = "round"; x.font = `600 ${WIDE}${!kind && page === 4 ? 40 : 17}px ${FACE},sans-serif`; PG[page - 1](); if (live()) raf = requestAnimationFrame(show1);
   };
   const f = () => { raf ||= requestAnimationFrame(show1); }; new ResizeObserver(f).observe(Z);
   return { el: Z, f, to: (i) => { page = i; Z.dataset.page = i; M.hidden = kind === "scl" || i !== 1 && !(fx && i === 2); f(); } };
