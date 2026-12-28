@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Les cinq pages de SEQ, sur la piste choisie : les quatre réglages de NOTES (la grille est dans seq.js), FEEL,
 // PATTERN et les outils de SEQ tenu, AUTOMATION, SONG et les scènes de ARP tenu.
+import { explain, nameOf } from "./deck.js";
 import { roll } from "./home.js";
 import { ib, ico } from "./icons.js";
-import { E, F, FAM, P, show } from "./skiff.js";
+import { degree, E, F, FAM, P, show } from "./skiff.js";
 const COND = ["Toujours", "Fill", "Sauf fill", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4"], GATES = [32, 64, 95];
 const cl = (v, a, b) => Math.min(b, Math.max(a, v)), RC = { 1: "Rien à faire ici.", 2: "Fait, mais sans son automation.", 3: "Arrête la lecture d'abord.", 4: "La réserve de motifs est pleine.", 5: "Le FM-1 n'a pas pu enregistrer." };
 export const mem = { pg: 0, sel: [0, 0], id: null, kind: 1, gum: false, fk: 0, edit: false, cell: [0, 0], store: false, eu: { h: 4, n: 16, r: 0 }, ar: { m: 0, r: 1, o: 1, f: 1 } };
@@ -31,6 +32,10 @@ export function moveNotes(steps, len, from, f, vals, plus) {
     w[j].add = (w[j].add || []).concat(q); for (let k = 0; k < m && j + k < len; k++) { const x = w[j + k]; if (k && (x.ns.has(q) || x.ns.size > 3 || x.s.hit)) break; if (x.orphan) x.orphan = false; x.ns.set(q, k > 0); }
     if (vals) v.set(j, i);
   }
+  return pack(w, steps, v);
+}
+// le motif déplié redevient des pas ; v : d'où viennent les réglages d'un pas, s'il en change
+function pack(w, steps, v = new Map()) {
   return w.map((x, i) => {
     if (x.orphan) return x.s; const src = v.has(i) ? steps[v.get(i)] : x.s, ks = [...x.ns.keys()], b = { ...src, hit: x.s.hit, acc: x.s.acc, more: [...src.more] }; b.more[5] = 0;
     if (!ks.length) return x.s.time === 2 && !x.s.notes.length ? x.s : x.s.hit ? { ...b, notes: [], time: 0 } : { ...x.s, notes: [], time: 2, flags: 0, more: [100, 1, 0, 0, 32, 0] };
@@ -54,6 +59,28 @@ export function arpeggio(steps, len, o) {
     }
   });
   return { steps: out, chords: at.filter((i) => w[i].ns.size > 1).length, any: at.length };
+}
+// --- Accords : une note, ou un accord déjà posé, devient l'accord choisi sur sa fondamentale (quatre notes au plus, la limite de Skiff)
+export const KINDS = [["Gamme", ""], ["Majeur", "", 0, 4, 7], ["Mineur", "m", 0, 3, 7], ["Note", "", 0], ["7", "7", 0, 4, 7, 10], ["Maj7", "maj7", 0, 4, 7, 11], ["m7", "m7", 0, 3, 7, 10], ["9", "9", 0, 4, 10, 14], ["Sus2", "sus2", 0, 2, 7], ["Sus4", "sus4", 0, 5, 7], ["Dim", "dim", 0, 3, 6], ["Aug", "aug", 0, 4, 8]];
+const rootOf = (ns) => { const s = [...ns].sort((a, b) => a - b), x = explain(s); return x ? s.find((n) => n % 12 === x.r) : s[0]; };
+const build = (r, k, p) => (k ? KINDS[k].slice(2).map((i) => r + i) : [r, degree(r, 2, p), degree(r, 4, p)]).filter((n, i, a) => n < 128 && a.indexOf(n) === i);
+// les notes de départ : [{ i : pas, r : fondamentale, n : durée, ns : notes }]
+export function events(steps, len) { const w = notesOf(steps, len), o = []; for (let i = 0; i < len; i++) { const ns = starts(w, i); if (ns.length) o.push({ i, ns, r: rootOf(ns), n: Math.max(...ns.map((n) => lenAt(w, i, n))) }); } return o; }
+// chosen : Map(pas -> genre). Un accord garde la durée de sa note, jusqu'au départ suivant au plus s'il n'y a plus de place
+export function harmonize(steps, len, chosen, p) {
+  const w = notesOf(steps, len), ev = events(steps, len);
+  for (const e of ev) if (chosen.has(e.i)) for (const n of e.ns) for (let k = lenAt(w, e.i, n) - 1; k >= 0; k--) w[e.i + k].ns.delete(n);
+  for (const e of ev) if (chosen.has(e.i)) {
+    const c = build(e.r, chosen.get(e.i), p);
+    for (let k = 0; k < e.n; k++) {
+      const x = w[e.i + k]; if (k && ([...x.ns.values()].some((t) => !t) || ev.some((o) => o.i === e.i + k && chosen.has(o.i))) && x.ns.size + c.length > 4) break;
+      const keep = [...x.ns].filter(([n]) => !c.includes(n)); if (keep.length + c.length > 4) x.ns.clear(); c.forEach((n) => x.ns.set(n, k > 0));
+      if (k && ev.some((o) => o.i === e.i + k && chosen.has(o.i))) { c.forEach((n) => x.ns.delete(n)); break; }
+    }
+  }
+  // une tenue dont la note d'avant a disparu n'en est plus une
+  w.forEach((x, i) => { for (const [n, t] of [...x.ns]) if (t && !(i && w[i - 1].ns.has(n))) x.ns.delete(n); });
+  return pack(w, steps);
 }
 const same = (a, b) => a === b || (a.time === b.time && a.vel === b.vel && a.flags === b.flags && a.hit === b.hit && a.acc === b.acc && (a.time === 1 || a.notes.join() === b.notes.join()) && a.more.join() === b.more.join());
 
@@ -150,23 +177,39 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
       if (D) { const s = el("div", "scp"); press(btn(s, "Tout le kit", () => aim(null)), sc === null); press(btn(s, sc === null ? "Une voix" : lanes[sc], () => sc === null ? aim(dev.glane) : 0), sc !== null); T.append(s); }
       const G = el("div", "tg"), tool = (i, n, k, c = "") => { const b = btn(G, ib(i, n), () => run(async () => { const l = sc ?? undefined; await dev.tool(k, l); if (l !== undefined) dev.glane = l; }), c); b.setAttribute("aria-label", sc === null ? n : `${n} ${lanes[sc]}`); }, eu = (c = "") => btn(G, ib("euclid", "Euclide"), euclid, c); T.append(G);
       if (sc !== null) { tool("fill", "Remplir", 10); tool("dice", "Hasard", 11); tool("rev", "Inverser", 9); eu("w2"); tool("bin", "Vider", 8, "rd"); }
-      else { tool("x2", "Doubler", 12); tool("half", "Moitié", 13); tool("rev", "Inverser", 1); tool("vary", "Varier", 5); tool("dice", "Hasard", 4); if (D) { tool("beat", "Rythme", 6); eu("w2"); } else { eu(); btn(G, ib("arp", "Arpège"), arper, "w2"); } tool("bin", "Vider", 0, "rd"); }
+      else { tool("x2", "Doubler", 12); tool("half", "Moitié", 13); tool("rev", "Inverser", 1); tool("vary", "Varier", 5); tool("dice", "Hasard", 4); if (D) { tool("beat", "Rythme", 6); eu("w2"); } else { eu(); btn(G, ib("arp", "Arpège"), arper); btn(G, ib("chord", "Accords"), chorder); } tool("bin", "Vider", 0, "rd"); }
       busy();
     };
     // Arpège : écrit les accords du motif note par note. Chaque choix s'entend tout de suite ; Abandonner rend les accords, annuler aussi
-    let ar = null; const arEnd = (ok) => {
-      const a = ar; if (!a) return; ar = null; dev.arEnd = null; dev.emit("hist"); if (ok) dev.hist.commit("l'arpège", t, a); else a.s.slice(0, a.n).forEach((s, i) => { if (!same(s, S()[i])) dev.putStep(t, i, s, true); }); area.classList.remove("arp"); plain(); paint();
+    let ar = null, ch = null; const arEnd = (ok) => {
+      const a = ar; if (!a) return; ar = ch = null; dev.arEnd = null; dev.emit("hist"); if (ok) dev.hist.commit(a.name, t, a); else a.s.slice(0, a.n).forEach((s, i) => { if (!same(s, S()[i])) dev.putStep(t, i, s, true); }); area.classList.remove("arp"); plain(); paint();
     };
     const arper = () => run(async () => {
       if (dev.eu || ar) return; const b = await dev.before(t); if (dev.sel !== t || !area.isConnected) return; const n = len(), src = b.s.slice(0, n); if (src.some((s) => !s)) return say("Lecture du motif en cours…");
       const z = arpeggio(src, n, mem.ar); if (!z.any) return say("Le motif est vide : pose d'abord un accord dans Notes."); if (!z.chords) say("Pas d'accord ici, que des notes seules : essaie avec 2 octaves.");
-      ar = { ...b, n }; dev.undoT = null; dev.arEnd = arEnd; dev.emit("hist"); area.classList.add("arp"); T.innerHTML = ""; T.className = "tools ar";
+      ar = { ...b, n, name: "l'arpège" }; dev.undoT = null; dev.arEnd = arEnd; dev.emit("hist"); area.classList.add("arp"); T.innerHTML = ""; T.className = "tools ar";
       const o = mem.ar, bs = [], row = (k, l) => { const e = el("div", "arr"); e.style.setProperty("--n", l.length); l.forEach(([v, h, a]) => { const c = btn(e, h, () => { o[k] = v; go(); }); c.setAttribute("aria-label", a || h); bs.push([c, k, v]); }); T.append(e); };
       const go = () => { if (!ar) return; bs.forEach(([c, k, v]) => press(c, o[k] === v)); arpeggio(src, n, o).steps.forEach((s, i) => { if (!same(s, S()[i])) dev.putStep(t, i, s, true); }); };
       row("m", [[0, "Monte"], [1, "Descend"], [2, "Va-vient", "Monte puis descend"], [3, "Hasard"]]); row("r", [[1, "1 pas", "Une note par pas"], [2, "2 pas"], [4, "4 pas"]]); row("o", [[1, "1 oct"], [2, "2 oct"], [3, "3 oct"]]);
       row("f", [[1, "Enchaîné", "Jusqu'à l'accord suivant"], [0, "Tenu", "Le temps que l'accord est tenu"]]); const A = el("div", "arr ends"); A.style.setProperty("--n", 2); btn(A, "Valider", () => arEnd(true), "ok"); btn(A, "Abandonner", () => arEnd(false)); T.append(A); go();
     });
-    offs.push(() => { if (ar) { dev.hist.commit("l'arpège", t, ar); ar = null; dev.arEnd = null; } });
+    // Accords : on choisit une note en haut (ou sur le dessin), puis son accord. Rien ne change tant qu'aucun accord n'est touché
+    const chorder = () => run(async () => {
+      if (dev.eu || ar) return; const b = await dev.before(t); if (dev.sel !== t || !area.isConnected) return; const n = len(), src = b.s.slice(0, n), p = dev.t[t].p; if (src.some((s) => !s)) return say("Lecture du motif en cours…");
+      const ev = events(src, n); if (!ev.length) return say("Le motif est vide : pose d'abord une ou deux notes dans Notes.");
+      ar = { ...b, n, name: "les accords" }; dev.undoT = null; dev.arEnd = arEnd; dev.emit("hist"); area.classList.add("arp"); T.innerHTML = ""; T.className = "tools ar ch";
+      const kind = new Map(), chosen = new Map(); ev.forEach((e) => { const pc = (l) => [...new Set(l.map((x) => x % 12))].sort().join(), k = KINDS.findIndex((_, i) => i && pc(build(e.r, i, p)) === pc(e.ns)); if (k > 0) kind.set(e.i, k); });
+      const list = el("div", "evs2"), kinds = el("div", "kds"), A = el("div", "arr ends"); T.append(list, kinds, A);
+      const chips = [btn(list, "Toutes", () => pickEv(-1)), ...ev.map((e, j) => btn(list, "", () => pickEv(j)))], ks = KINDS.map(([l], k) => btn(kinds, l, () => set(k))); ks[0].disabled = !p[P.SCALE]; ks[0].setAttribute("aria-label", "L'accord de la gamme"); ks[3].setAttribute("aria-label", "La note seule");
+      ch = { ev, sel: ev.length > 1 ? -1 : 0, at(i) { let j = 0; ev.forEach((e, k) => { if (e.i <= i) j = k; }); pickEv(j); } };
+      const aimed = () => ch.sel < 0 ? ev : [ev[ch.sel]], show = () => { chips.forEach((c, j) => { press(c, j - 1 === ch.sel); if (j) { const e = ev[j - 1], k = kind.get(e.i); c.innerHTML = `<b>${name(e.r)}</b><i>${k === undefined ? e.ns.length > 1 ? "+" + (e.ns.length - 1) : "" : k === 3 ? "" : (k ? KINDS[k][1] : nameOf(build(e.r, 0, p)).replace(/^[A-G]#?/, "")) || "maj"}</i>`; } }); const l = new Set(aimed().map((e) => kind.get(e.i))); ks.forEach((c, k) => press(c, l.size === 1 && l.has(k))); };
+      const pickEv = (j) => { ch.sel = j; show(); chips[j + 1].scrollIntoView({ block: "nearest", inline: "nearest" }); paint(); };
+      const set = (k) => { if (!ar) return; aimed().forEach((e) => { kind.set(e.i, k); chosen.set(e.i, k); }); harmonize(src, n, chosen, p).forEach((s, i) => { if (!same(s, S()[i])) dev.putStep(t, i, s, true); }); show(); };
+      const ends = () => { const mono = !!dev.t[t].p[P.VOICE]; A.innerHTML = ""; A.style.setProperty("--n", mono ? 3 : 2); btn(A, "Valider", () => arEnd(true), "ok"); btn(A, "Abandonner", () => arEnd(false)); if (mono) btn(A, "Mettre en poly", () => { dev.tset(t, P.VOICE, 0); ends(); }, "po"); };
+      if (dev.t[t].p[P.VOICE]) say("Cette piste est en mono : une seule note de l'accord sonnera. Touche « Mettre en poly »."); ends(); show(); paint();
+    });
+    if (!D) g.onclick = (ev) => { if (!ch) return; const r = g.getBoundingClientRect(); ch.at(cl(Math.floor((ev.clientX - r.left) / r.width * len()), 0, len() - 1)); };
+    offs.push(() => { if (ar) { dev.hist.commit(ar.name, t, ar); ar = null; dev.arEnd = null; } });
     // Euclide : les potards 1 à 3 règlent alors coups, pas et rotation ; le cercle montre la répartition
     const euclid = () => run(async () => {
       const e = mem.eu, lane = D ? sc ?? dev.glane : undefined; e.n = Math.min(e.n, len()); e.h = Math.min(e.h, e.n); e.r %= e.n; if (!await dev.euOpen(lane, [e.h, e.n, e.r])) return;
@@ -193,7 +236,8 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
       if (n0 !== len()) { n0 = len(); g.style.setProperty("--n", n0); for (let i = 0; i < n0; i++) if (!S()[i]) dev.readStep(t, i).catch(() => {}); }
       let h = ""; for (let i = 0; i < n0; i += 4) h += `<rect class="${i % 16 ? "q" : "m"}" x="${i}" y="0" width="${Math.min(4, n0 - i)}" height="100"/>`;
       if (D) for (let i = 0; i < n0; i++) { const s = S()[i], m = s && s.time !== 2 ? hits(s) : 0; for (let l = 0; l < 8; l++) if (m >> l & 1) h += `<rect class="n${sc === null || sc === l ? "" : " o"}" x="${i + .08}" y="${l * 12.5 + 1.2}" width=".84" height="10"/>`; }
-      else h += roll(S(), n0, false)[0].replaceAll("<rect", '<rect class="n"');
+      else if (ch) for (const e of ch.sel < 0 ? [] : [ch.ev[ch.sel]]) h += `<rect class="pk" x="${e.i}" y="0" width="${e.n}" height="100"/>`;
+      if (!D) h += roll(S(), n0, false)[0].replaceAll("<rect", '<rect class="n"');
       if (h !== sig) { sig = h; svg.setAttribute("viewBox", `0 0 ${n0} 100`); svg.innerHTML = h; } const p = dev.head[t]; hd.hidden = p < 0; hd.style.setProperty("--h", p);
     };
     on("step", soon); on("head", soon); on("tool", busy); knobs(); plain(); paint(); euOn(); if (!dev.tooling) dev.reread().catch(() => {});

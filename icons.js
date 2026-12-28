@@ -10,7 +10,7 @@ const D = {
   follow: "M3 12h12M11 7l5 5-5 5M20 5v14", ok: "M4 12.5l5.500 5.500L20 6.500", edit: "M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19z", loop: "M4 11V9a3 3 0 0 1 3-3h12M16 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H5M8 21l-3-3 3-3",
   x2: "M3 6h7v12H3zM14 6h7v12h-7zM5.500 14h2M16.500 14h2", half: "M3 6h8v12H3zM14 6h7M14 18h7M21 6v12", rev: "M12 3v18M9 7l-6 5 6 5zM15 7l6 5-6 5z",
   dice: "M4 4h16v16H4zM8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01", vary: "M3 8c4 0 4 8 9 8s5-8 9-8M3 16c2 0 3-1.500 4-3M14 10c1 3 3 6 7 6", beat: "M4 20V9M9.300 20V5M14.700 20v-8M20 20V7",
-  arp: "M3 18h4M7.500 13.500h4M12 9h4M16.500 4.500h4", euclid: "M12 3.500a8.500 8.500 0 1 0 .01 0M12 3.500l7 13.500H5z", fill: "M3 8h4v8H3zM10 8h4v8h-4zM17 8h4v8h-4zM5 8v8M12 8v8M19 8v8", left: "M15 4l-8 8 8 8", right: "M9 4l8 8-8 8",
+  chord: "M4 6.500h16M4 12h16M4 17.500h16M8.500 6.500h.01M8.500 12h.01M8.500 17.500h.01", arp: "M3 18h4M7.500 13.500h4M12 9h4M16.500 4.500h4", euclid: "M12 3.500a8.500 8.500 0 1 0 .01 0M12 3.500l7 13.500H5z", fill: "M3 8h4v8H3zM10 8h4v8h-4zM17 8h4v8h-4zM5 8v8M12 8v8M19 8v8", left: "M15 4l-8 8 8 8", right: "M9 4l8 8-8 8",
   fwd: "M4 12h15M14 7l5 5-5 5", back: "M20 12H5M10 7l-5 5 5 5", ping: "M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4",
 };
 export const ico = (n) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${D[n]}"/></svg>`;
