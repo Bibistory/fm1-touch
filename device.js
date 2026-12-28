@@ -162,7 +162,7 @@ export class Device extends EventTarget {
   }
 
   // --- écriture
-  send(t, id, v) { return this.link.ask(C.TPARAM, [t | (id & 128 ? 64 : 0), id & 127, ...v14(v)], { key: `p${t}:${id}` }).catch(() => {}); }
+  send(t, id, v) { if (t < 0) return this.link.ask(C.SET, [1, id, ...v14(v)], { key: "g" + (G + id) }).catch(() => {}); return this.link.ask(C.TPARAM, [t | (id & 128 ? 64 : 0), id & 127, ...v14(v)], { key: `p${t}:${id}` }).catch(() => {}); }
   set(x, v) {
     if (x >= FM) return this.fmSet(x - FM, v); const d = this.dsc(x); if (!d || d.max <= d.min) return;
     v = Math.max(d.min, Math.min(d.max, Math.round(v)));
@@ -231,7 +231,7 @@ export class Device extends EventTarget {
   push(c, a) {
     if (c === C.CHANGED) {
       const x = a[0] === 1 ? G + a[1] : a[1] + (a[0] === 2 ? 128 : 0), v = rd(a, 2);
-      if (x >= G) { if (this.ready && this.g[x - G] !== v) this.hist.fromUnit({ id: x - G, from: this.g[x - G], to: v }); this.g[x - G] = v; } else if (this.t[this.sel]) { if (this.isHeld(this.sel, x)) return; const fm7 = this.t[this.sel].eng === 12 && x === this.pe + 7; if (fm7 && this.t[this.sel].p[x] !== v) this.fmLater(!this.loc?.page?.fm); if (this.ready && x !== P.MUTE && !(fm7 && (this.loc?.page?.fm || performance.now() - (this.fmt || -1e4) < 900)) && this.t[this.sel].p[x] !== v) this.hist.fromUnit({ t: this.sel, id: x, from: this.t[this.sel].p[x], to: v }); if (x === P.AMODE && !v && this.t[this.sel].p[x]) this.lastArp[this.sel] = this.t[this.sel].p[x]; this.t[this.sel].p[x] = v; if (x === P.MUTE) this.mute[this.sel] = !!v; }
+      if (x >= G) { if (this.isHeld(-1, x - G)) return; if (this.ready && this.g[x - G] !== v) this.hist.fromUnit({ id: x - G, from: this.g[x - G], to: v }); this.g[x - G] = v; } else if (this.t[this.sel]) { if (this.isHeld(this.sel, x)) return; const fm7 = this.t[this.sel].eng === 12 && x === this.pe + 7; if (fm7 && this.t[this.sel].p[x] !== v) this.fmLater(!this.loc?.page?.fm); if (this.ready && x !== P.MUTE && !(fm7 && (this.loc?.page?.fm || performance.now() - (this.fmt || -1e4) < 900)) && this.t[this.sel].p[x] !== v) this.hist.fromUnit({ t: this.sel, id: x, from: this.t[this.sel].p[x], to: v }); if (x === P.AMODE && !v && this.t[this.sel].p[x]) this.lastArp[this.sel] = this.t[this.sel].p[x]; this.t[this.sel].p[x] = v; if (x === P.MUTE) this.mute[this.sel] = !!v; }
       if (this.ready && x < G) this.pickSeen(x);
       if (this.ready) { this.emit("changed", { x: x >= this.pe && x < G ? E + x - this.pe : x }); if (x === P.ITYPE) this.readInsert().then(() => this.emit("page"), () => {}); }
     } else if (c === C.TCHANGED) {
@@ -462,17 +462,20 @@ export class Device extends EventTarget {
 
   // --- effets par piste, tenus puis rendus. Le journal survit à un câble arraché
   isHeld(t, id) { for (const h of this.held.values()) if (h.t === t && h.base.has(id)) return true; return false; }
-  base(t, id) { for (const h of this.held.values()) if (h.t === t && h.base.has(id)) return h.base.get(id); return this.t[t].p[id]; }
+  base(t, id) { for (const h of this.held.values()) if (h.t === t && h.base.has(id)) return h.base.get(id); return this.cell(t)[id]; }
+  cell(t) { return t < 0 ? this.g : this.t[t].p; }      // t = -1 : les réglages communs au morceau
   fx(t, name, amt, f = FX[name].f) {
+    if (this.gone) return;
     const key = t + name; let h = this.held.get(key); if (!h) this.held.set(key, h = { t, base: new Map(), last: new Map(), rng: new Map() });
-    const en = this.t[t].eng, list = f(amt, (x) => this.base(t, this.id(x)), { id: en, cut: engOf(en).cut });
+    const en = this.t[t]?.eng, list = f(amt, (x) => this.base(t, t < 0 ? x : this.id(x)), { id: en, cut: engOf(en)?.cut });
     const send = []; for (const [x, v] of list) {
-      const id = this.id(x), r = Math.round(v); if (!h.base.has(id)) h.base.set(id, this.base(t, id));
+      const id = t < 0 ? x : this.id(x), r = Math.round(v); if (!h.base.has(id)) h.base.set(id, this.base(t, id));
       if (h.last.get(id) !== r) { h.last.set(id, r); const g = h.rng.get(id) || [r, r]; h.rng.set(id, [Math.min(g[0], r), Math.max(g[1], r)]); send.push([id, r]); }
     }
     this.journal(); for (const [id, v] of send) { this.send(t, id, v); if (id === P.MUTE) this.muted(t, !!v); }      // (le journal avant l'envoi)
   }
   fxOff(t, name) {
+    if (this.gone) return;      // câble parti : le journal reste, pour tout rendre au retour
     const h = this.held.get(t + name); if (!h) return; this.held.delete(t + name); this.back.add(h);
     // l'interrupteur (type d'insert, slicer) d'abord : pas de saut de timbre pendant le retour
     const l = [...h.base].sort((a, b) => (b[0] === P.ITYPE || b[0] === P.SLCR) - (a[0] === P.ITYPE || a[0] === P.SLCR));
@@ -482,7 +485,7 @@ export class Device extends EventTarget {
   journal() { const o = []; for (const h of this.held.values()) for (const [id, b] of h.base) o.push([h.t, id, b, ...h.rng.get(id)]); store(o.length ? o : null); }
   async recover() {
     let o = null; try { o = JSON.parse(localStorage.getItem(JOURNAL)); } catch { /* rien */ }
-    if (Array.isArray(o)) for (const [t, id, b, lo, hi] of o) if (this.t[t]?.p[id] >= lo && this.t[t].p[id] <= hi && this.t[t].p[id] !== b) { await this.send(t, id, b); this.t[t].p[id] = b; if (id === P.MUTE) this.mute[t] = !!b; this.recovered = true; }
+    if (Array.isArray(o)) for (const [t, id, b, lo, hi] of o) if ((t < 0 || this.t[t]) && this.cell(t)[id] >= lo && this.cell(t)[id] <= hi && this.cell(t)[id] !== b) { await this.send(t, id, b); this.cell(t)[id] = b; if (id === P.MUTE) this.mute[t] = !!b; this.recovered = true; }
     store(null);
     try { o = JSON.parse(localStorage.getItem(SOLO)); } catch { o = null; }
     if (o?.now?.every((m, i) => m === this.mute[i])) for (let i = 0; i < 6; i++) if (o.base[i] !== this.mute[i]) { await this.send(i, P.MUTE, +o.base[i]); this.mute[i] = o.base[i]; this.t[i].p[P.MUTE] = +o.base[i]; this.recovered = true; }

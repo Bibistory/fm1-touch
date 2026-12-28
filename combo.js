@@ -3,7 +3,7 @@
 // Un combo : { n : son nom, t : par piste, { fx : ses effets, v : les voix de batterie coupées, un bit chacune } }
 import { FX, LANE, P, isDrum } from "./skiff.js";
 import { ib, ico } from "./icons.js";
-const KEY = "fm1-combos", N = 8;
+const KEY = "fm1-combos", N = 6;
 const LIST = [["mute", "Couper"], ["filtre", "Passe-bas"], ["haut", "Passe-haut"], ["crush", "Bitcrush"], ["disto", "Disto"], ["echo", "Écho"], ["reverb", "Reverb"], ["stutter", "Stutter"], ["gate", "Gate"]];
 const ONE = [["filtre", "haut", "crush"], ["stutter", "gate"]];          // ceux qui se partagent une même place sur la piste
 const VOX = ["Kick", "Snare", "Clap", "Hat f.", "Hat o.", "Tom", "Rim", "Bell"];
@@ -13,10 +13,13 @@ let all = null; export const st = { tab: 0, mod: false, ed: -1, vox: -1 };
 // les premiers combos, d'après les pistes telles qu'elles sont : batteries d'un côté, le reste de l'autre
 function first(dev) {
   const d = dev.t.map((t) => isDrum(t.eng)), mk = (n, dr, sy) => ({ n, t: d.map((x, i) => ({ ...none(), ...(x ? dr : typeof sy === "function" ? sy(i) : sy) })) });
-  return [mk("Sans basses", { v: 1 }, (i) => i === 1 ? { fx: ["mute"] } : {}), mk("Sous l'eau", { fx: ["filtre"] }, { fx: ["filtre"] }), mk("Batterie seule", {}, { fx: ["mute"] }), mk("Tout en écho", { fx: ["mute"] }, { fx: ["echo"] }), mk("Montée", { fx: ["haut"] }, { fx: ["haut", "reverb"] }), mk("Hachoir", { fx: ["stutter"] }, { fx: ["gate"] }), null, null];
+  return [mk("Sans basses", { v: 1 }, (i) => i === 1 ? { fx: ["mute"] } : {}), mk("Sous l'eau", { fx: ["filtre"] }, { fx: ["filtre"] }), mk("Batterie seule", {}, { fx: ["mute"] }), mk("Tout en écho", { fx: ["mute"] }, { fx: ["echo"] }), mk("Montée", { fx: ["haut"] }, { fx: ["haut", "reverb"] }), mk("Hachoir", { fx: ["stutter"] }, { fx: ["gate"] })];
 }
-const good = (a) => Array.isArray(a) && a.length === N && a.every((c) => c === null || typeof c?.n === "string" && c.t?.length === 6 && c.t.every((x) => Array.isArray(x.fx) && x.fx.every((f) => LIST.some((l) => l[0] === f)) && Number.isInteger(x.v)));
-const load = (dev) => { if (all) return; try { const a = JSON.parse(localStorage.getItem(KEY)); if (good(a)) all = a; } catch { /* rien d'enregistré */ } all ??= first(dev); };
+const good = (a) => Array.isArray(a) && a.length >= N && a.length <= 8 && a.every((c) => c === null || typeof c?.n === "string" && c.t?.length === 6 && c.t.every((x) => Array.isArray(x.fx) && x.fx.every((f) => LIST.some((l) => l[0] === f)) && Number.isInteger(x.v)));
+const load = (dev) => { if (all) return; try { const a = JSON.parse(localStorage.getItem(KEY)); if (good(a)) all = a; } catch { /* rien d'enregistré */ }
+  // de huit cases à six : les vides partent, puis les combos d'origine jamais retouchés ; ceux à soi restent tous
+  if (all?.length > N) { const o = JSON.stringify, d = first(dev); for (let k = all.length - 1; k >= 0 && all.length > N; k--) if (!all[k]) all.splice(k, 1); for (let k = all.length - 1; k >= 0 && all.length > N; k--) if (d.some((c) => c.n === all[k].n && o(c.t) === o(all[k].t))) all.splice(k, 1); }
+  all ??= first(dev); };
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* mode privé */ } };
 
 // ce que le combo règle sur une piste, à la dose a. Une piste qui n'est plus une batterie ignore les voix
@@ -25,7 +28,7 @@ const word = (x, drum) => { const v = drum ? VOX.filter((_, k) => x.v >> k & 1) 
 
 export function buildCombos(Q, J, { dev, el, hold, say, COL, redo }) {
   load(dev); const offs = [];
-  const G = el("div", "cbs"); Q.append(G);
+  const G = el("div", "cbs"), S = el("div", "cw"); S.append(G); Q.append(S);
   all.forEach((c, k) => {
     const b = el("div", "t cb" + (empty(c) ? " nil2" : ""), "<b></b><span></span>"); b.setAttribute("role", "button"); b.children[0].textContent = empty(c) ? "+ Nouveau" : c.n; G.append(b);
     if (!empty(c)) b.children[1].innerHTML = c.t.map((x, i) => x.fx.length || x.v ? `<i style="--c:${COL[i]}">${ico(x.fx.find((f) => f !== "mute") || "mute")}</i>` : "<i class=\"no\"></i>").join("");

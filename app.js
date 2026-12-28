@@ -3,6 +3,7 @@ import { Device } from "./device.js";
 import { buildViz } from "./viz.js";
 import { COL, E, F, FAM, FX, G, MASTER, P, ZONES, engOf, icon, show, vis } from "./skiff.js";
 import { buildCombos, comboBar, st as cst } from "./combo.js";
+import { buildPads } from "./pads.js";
 import { buildSave } from "./save.js";
 import { buildDeck, vizHead } from "./deck.js";
 import { buildHome } from "./home.js";
@@ -18,7 +19,7 @@ const quant = () => { const b = $("lq"), l = dev.launch; if (b.l === l) return; 
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-const APP = 40; let sav = null; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
+const APP = 41; let sav = null; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
 
 // --- branchement
 async function connect(isDemo) {
@@ -187,27 +188,26 @@ function buildJeu() {
     Q.append(c);
   });
   // FX live : tout ce que donne le bouton FX du FM-1, tenu avec une touche ou un potard
-  const M = el("div", "", '<div class="t xy"><i class="v"></i><i class="h"></i><i class="p"></i><b>Filtre ↔</b><output></output><b class="y">Crush ↕</b><output class="y"></output></div>'); M.id = "ma"; J.append(M);
-  let xy = null, thr = 0; const mk = new Set(), x = M.firstChild, xo = x.querySelectorAll("output");
-  const go = () => dev?.master({ keys: [...mk], xy, thr, dep: live.dep, shi: live.shi });
-  const px = () => { const [a, b] = xy || [0, 0]; x.style.setProperty("--x", .5 + a / 200); x.style.setProperty("--y", b / 100); x.classList.toggle("on", !!xy); xo[0].textContent = a ? (a < 0 ? "Bas " : "Haut ") + Math.abs(a) : "Off"; xo[1].textContent = b || "Off"; }; px();
-  drag(x, () => xy || [0, 0], (s, dx, dy) => { xy = [Math.round(cl(s[0] + dx * 230, -100, 100)), Math.round(cl(s[1] + dy * 130, 0, 100))]; if (Math.abs(xy[0]) < 4) xy[0] = 0; px(); go(); }, { up: () => { if (!keep) { xy = null; px(); go(); } } });
-  const R = el("div", "two"); M.append(R);
+  const M = el("div"), C = el("div", "mc"); M.id = "ma"; J.append(M); J.classList.toggle("duo", !!cst.tab);
+  let want = { xy: null, thr: 0 }, thr = 0; const mk = new Set();
+  const go = () => dev?.master({ keys: [...mk], xy: want.xy, thr: Math.max(thr, want.thr), dep: live.dep, shi: live.shi });
+  offs.push(buildPads(M, cst.tab ? 2 : 1, { dev, el, drag, cl, kept: () => keep, master: (w) => { want = w; go(); } })); (cst.tab ? W.querySelector(".cw") : M).append(C);
+  const R = el("div", "two"); C.append(R);
   const T = el("div", "t fx kn3", "<b>Envoi écho</b>"); offs.push(hold(T, (v) => { thr = Math.round(v * 100); go(); }, () => { thr = 0; go(); })); R.append(T);
   const I = el("div", "t fx amt kn4c", "<b></b><output></output>"), harm = () => { const l = [...mk].filter((k) => k !== 7 && k !== 9 && k !== 18 && k !== 19).pop(); return l === 14 || l === 16; };
   const pi = () => { const k = harm() ? "shi" : "dep"; I.firstChild.textContent = k === "shi" ? "Shimmer" : "Intensité"; I.lastChild.textContent = live[k]; I.style.setProperty("--v", live[k] / 100); }; pi();
-  drag(I, () => live[harm() ? "shi" : "dep"], (s, dx) => { live[harm() ? "shi" : "dep"] = Math.round(cl(s + dx * 110, 0, 100)); pi(); go(); }); R.append(I, KEEP); R.className = "three";
+  drag(I, () => live[harm() ? "shi" : "dep"], (s, dx) => { live[harm() ? "shi" : "dep"] = Math.round(cl(s + dx * 110, 0, 100)); pi(); go(); }); R.append(I); if (cst.tab) W.querySelector(".jt").append(KEEP); else { R.append(KEEP); R.className = "three"; }
   // un doigt posé joue l'effet ; en glissant, il passe d'un bouton à l'autre
-  const K = el("div", "keys"), at = new Map(), lat = new Set(); M.append(K);
+  const K = el("div", "keys"), at = new Map(), lat = new Set(); C.append(K);
   const set = (b, o) => { const k = +b.dataset.k; b.classList.toggle("on", o); mk.delete(k); if (o) mk.add(k); pi(); go(); };
   for (const [n, k, i] of MASTER) { const b = el("button", "", ib(i, n)); b.dataset.k = k; if (i[0] === "r" && k < 5) b.setAttribute("aria-label", "Repeat " + n); if (k === 7 || k === 9) b.setAttribute("aria-label", k === 7 ? "Passe-bas" : "Passe-haut"); b.onkeydown = (e) => { if (e.key === " " && !e.repeat) set(b, true); }; b.onkeyup = b.onblur = (e) => { if (e.type === "blur" ? mk.has(k) && !lat.has(b) && ![...at.values()].includes(b) : e.key === " ") set(b, false); }; K.append(b); }
   K.onpointerdown = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; if (lat.delete(b)) return set(b, false); if (b.classList.contains("on")) return; K.setPointerCapture(e.pointerId); at.set(e.pointerId, b); set(b, true); };
-  K.onpointermove = (e) => { const o = at.get(e.pointerId); if (!o) return; const b = document.elementFromPoint(e.clientX, e.clientY)?.closest("#ma [data-k]"); if (!b || b === o || b.classList.contains("on")) return; at.set(e.pointerId, b); o.classList.remove("on"); mk.delete(+o.dataset.k); set(b, true); };
+  K.onpointermove = (e) => { const o = at.get(e.pointerId); if (!o) return; const b = document.elementFromPoint(e.clientX, e.clientY)?.closest(".mc [data-k]"); if (!b || b === o || b.classList.contains("on")) return; at.set(e.pointerId, b); o.classList.remove("on"); mk.delete(+o.dataset.k); set(b, true); };
   K.onpointerup = K.onpointercancel = K.onlostpointercapture = (e) => { const b = at.get(e.pointerId); if (!b) return; at.delete(e.pointerId); if (keep && e.type === "pointerup") lat.add(b); else set(b, false); };
-  offs.push(() => { at.clear(); lat.clear(); K.querySelectorAll(".on").forEach((b) => b.classList.remove("on")); mk.clear(); xy = null; px(); pi(); go(); });
+  offs.push(() => { at.clear(); lat.clear(); K.querySelectorAll(".on").forEach((b) => b.classList.remove("on")); mk.clear(); pi(); go(); });
   const D = el("button", ""); D.id = "drop"; K.append(D);
   D.onclick = async () => { dev.soloEnd(); const l = dropped || dev.mute.map((m, i) => m !== !!dev.staged[i] ? -1 : i).filter((i) => i >= 0); if (dropped) dropped = null; else if (l.length) dropped = l; for (const i of l) await dev.toggle(i).catch(() => {}); mixPaint(); };
-  if (!dev.panel) M.querySelectorAll(".t,[data-k]").forEach((e) => { e.style.opacity = .3; e.style.pointerEvents = "none"; });
+  if (!dev.panel) C.querySelectorAll(".t,[data-k]").forEach((e) => { e.style.opacity = .3; e.style.pointerEvents = "none"; });
   mixPaint = () => { tiles.forEach((b, i) => { const l = dev.t[i].p[0], o = b.children[1], [v, u] = show(dev.dsc(P.LEVEL), l); b.style.setProperty("--v", l / 127); b.classList.toggle("off", dev.mute[i]); b.classList.toggle("wait", !!dev.staged[i]); o.textContent = v; if (u) o.append(el("small", "", u)); b.children[2].textContent = dev.staged[i] ? (dev.mute[i] ? "Relance…" : "Coupe…") : dev.mute[i] ? "Muet" : ""; b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "active"}`); }); D.innerHTML = dropped ? ib("on", "Relancer") : ib("off", "Couper"); D.setAttribute("aria-label", dropped ? "Tout relancer" : "Tout couper"); quant(); };
   offAll = () => offs.forEach((f) => f()); mixPaint();
 }
