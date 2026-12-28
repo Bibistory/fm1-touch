@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Les cinq pages de SEQ, sur la piste choisie : les quatre réglages de NOTES (la grille est dans seq.js), FEEL,
 // PATTERN et les outils de SEQ tenu, AUTOMATION, SONG et les scènes de ARP tenu.
-import { explain, nameOf } from "./deck.js";
+import { chordOf, explain, nameOf } from "./deck.js";
 import { roll } from "./home.js";
 import { ib, ico } from "./icons.js";
 import { degree, E, F, FAM, P, show } from "./skiff.js";
@@ -44,12 +44,30 @@ function pack(w, steps, v = new Map()) {
     if (!x.s.hit) b.more[5] = ks.reduce((m, k, j) => m | (x.ns.get(k) ? 1 << j : 0), 0); return { ...b, notes: ks, time: 0 };
   });
 }
+// Une prise jouée avec CHORD (page Scale). Accords liés : Skiff garde les notes de l'ancien et n'a plus la place du nouveau (quatre par pas) ;
+// voix mono : il n'écrit que la fondamentale. On retrouve ici l'accord que jouait chaque touche. lone : une note seule vaut aussi son accord
+export function heal(steps, len, p, lone) {
+  if (!p[81]) return steps; const w = notesOf(steps, len), ev = [], all = Array.from({ length: 108 }, (_, k) => chordOf(p[81], p[82], p[P.ROOT], p[P.SCALE], k + 12)).map((c) => c.iv.map((i) => c.r + i));
+  const fits = (l) => all.filter((c) => l.every((n) => c.includes(n))), full = (i) => w[i].ns.size > 3;
+  for (let i = 0; i < len; i++) {
+    const s = starts(w, i); if (!s.length) continue; const n = Math.max(...s.map((x) => lenAt(w, i, x))), l = ev.at(-1);
+    // le reste d'un accord qui n'avait pas tenu dans le pas d'avant
+    if (l && l.i === i - 1 && l.full && fits(l.s)[0]?.length > l.s.length && fits([...l.s, ...s]).length) { l.s.push(...s); l.n = Math.max(l.n, n + 1); l.late = true; } else ev.push({ i, s, n, full: full(i) && s.length < w[i].ns.size });
+  }
+  const o = w.map((x) => ({ s: x.s, ns: new Map(), orphan: x.orphan }));
+  ev.forEach((e, k) => {
+    const lo = Math.min(...e.s), hi = Math.max(...e.s), near = (c) => c.filter((n) => w[e.i].ns.has(n)).length + (e.full && !e.late ? c.at(-1) === hi : c[0] === lo) * 8;
+    const c = lone || e.full || e.s.length > 1 || w[e.i].ns.size > 1 ? fits(e.s).sort((a, b) => near(b) - near(a))[0] : null, end = Math.min(e.i + e.n, ev[k + 1]?.i ?? len);
+    for (let j = e.i; j < end; j++) (c || e.s).forEach((n) => o[j].ns.set(n, j > e.i));
+  });
+  return pack(o, steps);
+}
 // un motif d'accords écrit en arpège. o : { m : sens, r : pas par note, o : octaves, f : jusqu'à l'accord suivant, sinon le temps qu'il est tenu }
 // Chaque accord repart de sa première note ; force, chance et décalage sont ceux de l'accord
 export function arpeggio(steps, len, o) {
   const w = notesOf(steps, len), out = steps.slice(0, len), at = []; for (let i = 0; i < len; i++) if (starts(w, i).length) at.push(i);
   at.forEach((i, c) => {
-    const lim = at[c + 1] ?? len, a = [...w[i].ns.keys()].sort((x, y) => x - y); let end = lim; if (!o.f) { end = i + 1; while (end < lim && w[end].ns.size) end++; }
+    const lim = at[c + 1] ?? len, st = starts(w, i), a = (st.length > 1 ? st : [...w[i].ns.keys()]).sort((x, y) => x - y); let end = lim; if (!o.f) { end = i + 1; while (end < lim && w[end].ns.size) end++; }
     const up = Array.from({ length: o.o }, (_, k) => a.map((n) => n + 12 * k)).flat().filter((n) => n < 128), l = o.m === 1 ? [...up].reverse() : o.m === 2 ? [...up, ...up.slice(1, -1).reverse()] : up; let last = -1;
     for (let j = i, k = 0; j < end; j++) {
       const s = steps[i], more = [...s.more]; more[5] = 0;
@@ -185,7 +203,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
       const a = ar; if (!a) return; ar = ch = null; dev.arEnd = null; dev.emit("hist"); if (ok) dev.hist.commit(a.name, t, a); else a.s.slice(0, a.n).forEach((s, i) => { if (!same(s, S()[i])) dev.putStep(t, i, s, true); }); area.classList.remove("arp"); plain(); paint();
     };
     const arper = () => run(async () => {
-      if (dev.eu || ar) return; const b = await dev.before(t); if (dev.sel !== t || !area.isConnected) return; const n = len(), src = b.s.slice(0, n); if (src.some((s) => !s)) return say("Lecture du motif en cours…");
+      if (dev.eu || ar) return; const b = await dev.before(t); if (dev.sel !== t || !area.isConnected) return; const n = len(), raw = b.s.slice(0, n); if (raw.some((s) => !s)) return say("Lecture du motif en cours…"); const src = heal(raw, n, dev.t[t].p, true);
       const z = arpeggio(src, n, mem.ar); if (!z.any) return say("Le motif est vide : pose d'abord un accord dans Notes."); if (!z.chords) say("Pas d'accord ici, que des notes seules : essaie avec 2 octaves.");
       ar = { ...b, n, name: "l'arpège" }; dev.undoT = null; dev.arEnd = arEnd; dev.emit("hist"); area.classList.add("arp"); T.innerHTML = ""; T.className = "tools ar";
       const o = mem.ar, bs = [], row = (k, l) => { const e = el("div", "arr"); e.style.setProperty("--n", l.length); l.forEach(([v, h, a]) => { const c = btn(e, h, () => { o[k] = v; go(); }); c.setAttribute("aria-label", a || h); bs.push([c, k, v]); }); T.append(e); };
@@ -195,7 +213,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     });
     // Accords : on choisit une note en haut (ou sur le dessin), puis son accord. Rien ne change tant qu'aucun accord n'est touché
     const chorder = () => run(async () => {
-      if (dev.eu || ar) return; const b = await dev.before(t); if (dev.sel !== t || !area.isConnected) return; const n = len(), src = b.s.slice(0, n), p = dev.t[t].p; if (src.some((s) => !s)) return say("Lecture du motif en cours…");
+      if (dev.eu || ar) return; const b = await dev.before(t); if (dev.sel !== t || !area.isConnected) return; const n = len(), raw = b.s.slice(0, n), p = dev.t[t].p; if (raw.some((s) => !s)) return say("Lecture du motif en cours…"); const src = heal(raw, n, p, false);
       const ev = events(src, n); if (!ev.length) return say("Le motif est vide : pose d'abord une ou deux notes dans Notes.");
       ar = { ...b, n, name: "les accords" }; dev.undoT = null; dev.arEnd = arEnd; dev.emit("hist"); area.classList.add("arp"); T.innerHTML = ""; T.className = "tools ar ch";
       const kind = new Map(), chosen = new Map(); ev.forEach((e) => { const pc = (l) => [...new Set(l.map((x) => x % 12))].sort().join(), k = KINDS.findIndex((_, i) => i && pc(build(e.r, i, p)) === pc(e.ns)); if (k > 0) kind.set(e.i, k); });
