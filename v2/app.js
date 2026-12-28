@@ -17,7 +17,7 @@ import { bar, cl, drag, el, keys, makeKit } from "./kit.js";
 import { buildDeck, vizHead } from "./deck.js";
 import { buildHome } from "./home.js";
 import { buildMix } from "./mix.js";
-const $ = (i) => document.getElementById(i), APP = 46, LAUNCH = ["Boucle", "Mesure", "Temps", "Direct"], WHEN = ["à la fin de la boucle", "à la prochaine mesure", "au prochain temps", "tout de suite"];
+const $ = (i) => document.getElementById(i), APP = "1.46", LAUNCH = ["Boucle", "Mesure", "Temps", "Direct"], WHEN = ["à la fin de la boucle", "à la prochaine mesure", "au prochain temps", "tout de suite"];
 const KEEP = el("button", "", ib("lock", "Garder")), LQ = el("button"); KEEP.id = "keep"; LQ.id = "lq";
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, part = null, sav = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {}, kit = null, flat = null;      // kit : les cases debout ; flat : couchées
