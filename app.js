@@ -3,6 +3,7 @@ import { Device } from "./device.js";
 import { buildViz } from "./viz.js";
 import { COL, E, F, FAM, FX, G, MASTER, P, ZONES, engOf, icon, show, vis } from "./skiff.js";
 import { buildCombos, comboBar, st as cst } from "./combo.js";
+import { Live, buildLive } from "./live.js";
 import { buildPads } from "./pads.js";
 import { buildSave } from "./save.js";
 import { buildDeck, vizHead } from "./deck.js";
@@ -20,7 +21,7 @@ const quant = () => { const b = $("lq"), l = dev.launch; if (b.l === l) return; 
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-const APP = 42; let sav = null; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
+const APP = 43; let sav = null; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
 
 // --- branchement
 async function connect(isDemo) {
@@ -35,10 +36,10 @@ async function connect(isDemo) {
     }
     $("msg").textContent = "Lecture du FM-1…";
     dev = await Device.open(access, (v) => { bar.style.transform = `scaleX(${v})`; });
-    wanted = !isDemo; window.fm1 = { dev, demo };
+    wanted = !isDemo; part = new Live(dev); window.fm1 = { dev, demo, live: part };
     const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail));
     on("head", () => { if (view === "son") vizHead(); if (view === "mix" && mixAt === 4) mixHead(); }); on("rung", (t) => { if (view === "son" && t === dev.sel) vizHead(); }); on("heard", (e) => { if (view === "arp") arpHear(e); }); on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); }); let usr = false; on("changed", ({ x }) => { if (x === E && usr !== !!dev.eng.usr) { usr = !usr; if (view === "son") page(true); } if (x === P.ROOT || x === P.SCALE) sndSync(); arpSeen = [x, performance.now()]; if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); if (x >= E && x < E + 8) paint.get("fm")?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => { if (view === "arp") { arpTurn(); arpKnob(k); } else if (view === "mix") { mixTurn(); mixKnob(k); } else { if (view === "son") sonTurn(); hot([k]); } });
-    sav = buildSave($("m5"), $("sav"), { dev, el, say, idle: () => { if (view === "jeu") offAll(); } }); for (const n of ["proj", "sound", "play", "reload"]) on(n, () => sav.sync()); on("save", () => { if (view !== "jeu") sav.open(); }); on("hist", undos); on("rec", recs); on("sound", () => sndSync()); on("page", () => { if (view === "son") page(); }); on("fm", () => { if (view === "son" && fam() === "EDIT") paint.forEach((f) => f()); }); on("op", () => { if (view === "son" && fam() === "EDIT" && cur().fm) page(); }); on("reload", () => { build(); tabs(); }); sndSync = buildSound($("snd"), { dev, el, say, S: snd, host: () => view === "son" ? $("pg") : $(view) }); on("goto", follow); on("eu", () => { if (!dev.eu?.hand || view === "jeu") return; if (view === "seq") seqUI.show(2); else { setTab(2); mode("seq"); } }); on("lost", lost);
+    sav = buildSave($("m5"), $("sav"), { dev, el, say, idle: () => { if (view === "jeu") offAll(); return part?.end(); } }); for (const n of ["proj", "sound", "play", "reload"]) on(n, () => sav.sync()); on("save", () => { if (view !== "jeu") sav.open(); }); on("hist", undos); on("rec", recs); on("sound", () => sndSync()); on("page", () => { if (view === "son") page(); }); on("fm", () => { if (view === "son" && fam() === "EDIT") paint.forEach((f) => f()); }); on("op", () => { if (view === "son" && fam() === "EDIT" && cur().fm) page(); }); on("reload", () => { build(); tabs(); }); sndSync = buildSound($("snd"), { dev, el, say, S: snd, host: () => view === "son" ? $("pg") : $(view) }); on("goto", follow); on("eu", () => { if (!dev.eu?.hand || view === "jeu") return; if (view === "seq") seqUI.show(2); else { setTab(2); mode("seq"); } }); on("lost", lost);
     $("hi").hidden = true; $("st").textContent = `App ${APP} · Skiff ${dev.version.replace(/^\D+/, "")}`; $("st").classList.toggle("demo", !!demo);
     if (dev.recovered) say("Effets ou solo restés en place au dernier branchement : réglages d'origine remis.");
     else if (!dev.panel) say("Skiff 2.7 ou plus est nécessaire pour changer la page du FM-1 et pour les effets sur tout le mix.");
@@ -178,9 +179,10 @@ function hold(e, on, off, rel) {
   e.addEventListener("pointermove", mv); e.addEventListener("pointerup", up); e.addEventListener("pointercancel", up); e.addEventListener("lostpointercapture", up); return () => { if (id !== null || lat) stop(); };
 }
 let dropped = null; const live = { dep: 100, shi: 0 };
+let part = null;                                                // les parties du morceau : elles restent en place quand on change d'écran
 function buildJeu() {
-  offAll(); const J = $("jeu"), offs = []; J.innerHTML = ""; const tiles = [], W = el("div", "jl"), Q = el("div", "cols"); J.append(W); comboBar(W, { el, redo: buildJeu });
-  if (cst.tab) offs.push(buildCombos(W, J, { dev, el, hold, say, COL, redo: buildJeu })); else W.append(Q);
+  offAll(); const J = $("jeu"), offs = [], duo = cst.tab === 1; J.innerHTML = ""; const tiles = [], W = el("div", "jl"), Q = el("div", "cols"); J.append(W); comboBar(W, { el, redo: buildJeu });
+  if (cst.tab === 2) offs.push(buildLive(W, J, { dev, live: part, el, say, COL, redo: buildJeu })); else if (duo) offs.push(buildCombos(W, J, { dev, el, hold, say, COL, redo: buildJeu })); else W.append(Q);
   if (!cst.tab) dev.t.forEach((t, i) => {
     const c = el("div", "col"); c.style.setProperty("--c", COL[i]); const b = el("div", "t f mix", `<b>T${i + 1} <i>${dev.engines[t.eng]}</i></b><output></output><small></small>`); b.setAttribute("role", "button");
     const tap = () => dev.toggle(i).catch(() => {});
@@ -191,15 +193,15 @@ function buildJeu() {
     Q.append(c);
   });
   // FX live : tout ce que donne le bouton FX du FM-1, tenu avec une touche ou un potard
-  const M = el("div"), C = el("div", "mc"); M.id = "ma"; J.append(M); J.classList.toggle("duo", !!cst.tab);
+  const M = el("div"), C = el("div", "mc"); M.id = "ma"; J.append(M); J.classList.toggle("duo", duo);
   let want = { xy: null, thr: 0 }, thr = 0; const mk = new Set();
   const go = () => dev?.master({ keys: [...mk], xy: want.xy, thr: Math.max(thr, want.thr), dep: live.dep, shi: live.shi });
-  offs.push(buildPads(M, cst.tab ? 2 : 1, { dev, el, drag, cl, kept: () => keep, master: (w) => { want = w; go(); } })); (cst.tab ? W.querySelector(".cw") : M).append(C);
+  offs.push(buildPads(M, duo ? 2 : 1, { dev, el, drag, cl, kept: () => keep, master: (w) => { want = w; go(); } })); (duo ? W.querySelector(".cw") : M).append(C);
   const R = el("div", "two"); C.append(R);
   const T = el("div", "t fx kn3", "<b>Envoi écho</b>"); offs.push(hold(T, (v) => { thr = Math.round(v * 100); go(); }, () => { thr = 0; go(); })); R.append(T);
   const I = el("div", "t fx amt kn4c", "<b></b><output></output>"), harm = () => { const l = [...mk].filter((k) => k !== 7 && k !== 9 && k !== 18 && k !== 19).pop(); return l === 14 || l === 16; };
   const pi = () => { const k = harm() ? "shi" : "dep"; I.firstChild.textContent = k === "shi" ? "Shimmer" : "Intensité"; I.lastChild.textContent = live[k]; I.style.setProperty("--v", live[k] / 100); }; pi();
-  drag(I, () => live[harm() ? "shi" : "dep"], (s, dx) => { live[harm() ? "shi" : "dep"] = Math.round(cl(s + dx * 110, 0, 100)); pi(); go(); }); R.append(I); if (cst.tab) W.querySelector(".jt").append(KEEP); else { R.append(KEEP); R.className = "three"; }
+  drag(I, () => live[harm() ? "shi" : "dep"], (s, dx) => { live[harm() ? "shi" : "dep"] = Math.round(cl(s + dx * 110, 0, 100)); pi(); go(); }); R.append(I); if (duo) W.querySelector(".jt").append(KEEP); else { R.append(KEEP); R.className = "three"; }
   // un doigt posé joue l'effet ; en glissant, il passe d'un bouton à l'autre
   const K = el("div", "keys"), at = new Map(), lat = new Set(); C.append(K);
   const set = (b, o) => { const k = +b.dataset.k; b.classList.toggle("on", o); mk.delete(k); if (o) mk.add(k); pi(); go(); };

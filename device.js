@@ -292,7 +292,7 @@ export class Device extends EventTarget {
     if (b === 0xFA) { this.tick = -1; this.rev = Array(6).fill(false); return; }
     if (b === 0xFC) return this.stopHead();
     if (b !== 0xF8 || this.tick === null) return;
-    const n = ++this.tick; let ch = false;
+    const n = ++this.tick; let ch = false; this.onTick?.(n);
     for (let t = 0; t < 6 && this.t[t]; t++) {
       const p = this.t[t].p, len = Math.max(1, p[P.SLEN]), d = p[P.DIR], h = this.head[t]; if (n % [24, 12, 6, 3, 8, 4, 48, 96, 192, 384][p[P.SDIV]]) continue;
       if (d === 3) this.head[t] = -1; else if (!n || h < 0) this.head[t] = d === 1 ? len - 1 : 0;
@@ -456,6 +456,14 @@ export class Device extends EventTarget {
   async toggle(t) {
     if (this.solos.size) return this.solo(t);          // en solo, toucher une piste la fait entrer ou sortir
     this.perf(await this.link.ask(C.PERFORM, [3, t], { retries: 0 }));   // (jamais renvoyé : deux fois = annulé)
+    clearTimeout(this.pt); const go = () => { if (this.staged.some(Boolean) && !this.gone) this.pt = setTimeout(() => this.readPerform().then(go, () => {}), 90); }; go();
+  }
+  idOf(t, x) { return x < E ? x : x - E + this.pe; }
+  engInfo(t) { const en = this.t[t].eng; return { id: en, cut: engOf(en)?.cut }; }
+  // les six pistes coupées ou relancées ensemble à la prochaine mesure (à l'arrêt : tout de suite), quel que soit le réglage de « Coupe », remis après
+  async stageMutes(want) {
+    const ask = async (a) => this.perf(await this.link.ask(C.PERFORM, a, { retries: 0 })), l = this.launch; await this.readPerform(); if (want.every((m, i) => m === this.mute[i] && !this.staged[i])) return;
+    if (l !== 1) await ask([5, 1]); try { for (let i = 0; i < 6; i++) { if (this.staged[i]) await ask([3, i]); if (this.mute[i] !== want[i]) await ask([3, i]); } } finally { if (l !== 1) await this.setLaunch(l); }
     clearTimeout(this.pt); const go = () => { if (this.staged.some(Boolean) && !this.gone) this.pt = setTimeout(() => this.readPerform().then(go, () => {}), 90); }; go();
   }
   setLaunch(v) { return this.link.ask(C.PERFORM, [5, v]).then((a) => { this.launch = a[2]; this.emit("mix"); }); }
