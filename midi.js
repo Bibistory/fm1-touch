@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Liaison SysEx avec Skiff (protocole : web/EDITOR_PROTOCOL.md de illuminus5/skiff).
 // Règle du firmware : une seule demande à la fois, la suivante part après la réponse.
-export const C = { INFO: 1, SET: 3, PRESET: 8, NAMES: 10, UPLIST: 16, UPGET: 17, UPSTORE: 19, UPLOAD: 20, UPERASE: 21, PROJECT: 9, PROJ: 77, DUMP: 4, DESC: 5, WATCH: 22, CHANGED: 23, RELOAD: 24, PING: 25, STEP: 26, TRACK: 27, TDUMP: 29,
+export const C = { INFO: 1, SET: 3, PRESET: 8, NAMES: 10, UPLIST: 16, UPGET: 17, UPSTORE: 19, UPLOAD: 20, UPERASE: 21, PROJECT: 9, PROJ: 77, BKLIST: 65, BKGET: 66, BKPUT: 67, DUMP: 4, DESC: 5, WATCH: 22, CHANGED: 23, RELOAD: 24, PING: 25, STEP: 26, TRACK: 27, TDUMP: 29,
   TSTEP: 30, TPARAM: 31, TCHANGED: 32, MOTION: 64, MDESC: 72, MSET: 73, TRANSPORT: 76, POOL: 78, PERFORM: 80, LIST: 82, CAST: 83, FMGET: 68, FMPUT: 69, PANEL: 84 };
 const PUSH = new Set([C.CHANGED, C.RELOAD, C.STEP, C.TCHANGED]);
 export const v14 = (v) => { const u = Math.max(-8192, Math.min(8191, Math.round(v))) + 8192; return [u & 127, u >> 7]; };

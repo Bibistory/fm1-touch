@@ -426,6 +426,16 @@ export class Device extends EventTarget {
   }
   async projName(k, name) { this.wrote++; await this.halt(); const a = await this.link.ask(C.PROJ, [2, k, ...[...name].map((c) => c.charCodeAt(0))], { timeout: 9000, retries: 0 }); this.projGot(a); return !a[1]; }
   async projOpen(k) { this.wrote++; await this.halt(); await this.link.ask(C.PROJECT, [0, k], { timeout: 9000, retries: 0 }); await wait(150); this.projGot(await this.link.ask(C.PROJ, [], { timeout: 3000 })); await this.fresh(); return this.proj.cur === k && !this.proj.dirty; }
+  // SAVE > PROJECT, KNOB 3 sur NEW, OCT+ : la commande du FM-1. Une case vide de préférence : LOAD n'y existe pas
+  async projNew() {
+    if (!this.panel) return false; this.wrote++; await this.halt(); while (this.nav || this.mrun || this.ms?.down) await wait(20); this.nav = true;
+    const step = async (r, n) => { for (; n > 0; n--) { await this.enc(r, 1); await wait(130); } }, look = async () => { await wait(350); this.projGot(await this.link.ask(C.PROJ, [], { timeout: 3000 })); return this.proj.cur < 0 && !this.proj.dirty && !this.proj.name; };
+    let ok = false; try {
+      const f = this.proj.slots.findIndex((s) => !s.used); await this.tap(B.SAVE); await wait(60); await this.enc(EN.SELECT, 40); await wait(130); await this.enc(EN.K1, -20); await wait(130); await step(EN.K1, Math.max(0, f));
+      await this.enc(EN.K1 + 2, -20); await wait(130); await step(EN.K1 + 2, f < 0 ? 2 : 1); await this.tap(B.OCTUP); ok = await look(); if (!ok) { await this.tap(B.OCTUP); ok = await look(); }      // (le second : son dialogue, s'il restait des changements)
+      await this.tap(B.HOME);
+    } finally { this.loc = { fam: null }; this.sure = true; this.nav = false; } await this.fresh(); return ok;
+  }
   // un autre morceau est là : tout relire. Ce qu'on savait de l'ancien, historique compris, ne vaut plus rien
   async fresh() {
     clearTimeout(this.rl); this.hist.past = []; this.hist.next = []; this.hist.pass.clear(); this.steps = Array.from({ length: 6 }, () => []); this.motion = []; this.user = []; this.lastArp = {}; this.arSrc = {}; this.solos.clear(); this.base0 = null; this.lists = null;
