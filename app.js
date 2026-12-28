@@ -5,6 +5,8 @@ import { COL, E, F, FAM, FX, G, MASTER, P, ZONES, engOf, icon, show, vis } from 
 import { buildDeck } from "./deck.js";
 import { buildHome } from "./home.js";
 import { ib, ico } from "./icons.js";
+import { arpView } from "./arpview.js";
+import { nameOf } from "./deck.js";
 import { buildSound } from "./sound.js";
 import { buildSeq, setTab } from "./seq.js";
 const NAV = document.getElementById("nav"), KEEP = Object.assign(document.createElement("button"), { id: "keep", textContent: "Garder l'effet" }), $ = (i) => document.getElementById(i), cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -14,7 +16,7 @@ const quant = () => { const b = $("lq"), l = dev.launch; if (b.l === l) return; 
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-const APP = 35; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
+const APP = 36; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
 
 // --- branchement
 async function connect(isDemo) {
@@ -31,7 +33,7 @@ async function connect(isDemo) {
     dev = await Device.open(access, (v) => { bar.style.transform = `scaleX(${v})`; });
     wanted = !isDemo; window.fm1 = { dev, demo };
     const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail));
-    on("head", () => { if (view === "mix" && mixAt === 4) mixHead(); }); on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); }); let usr = false; on("changed", ({ x }) => { if (x === E && usr !== !!dev.eng.usr) { usr = !usr; if (view === "son") page(true); } if (x === P.ROOT || x === P.SCALE) sndSync(); arpSeen = [x, performance.now()]; if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); if (x >= E && x < E + 8) paint.get("fm")?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => { if (view === "arp") { arpTurn(); arpKnob(k); } else if (view === "mix") { mixTurn(); mixKnob(k); } else { if (view === "son") sonTurn(); hot([k]); } });
+    on("head", () => { if (view === "mix" && mixAt === 4) mixHead(); }); on("heard", (e) => { if (view === "arp") arpHear(e); }); on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); }); let usr = false; on("changed", ({ x }) => { if (x === E && usr !== !!dev.eng.usr) { usr = !usr; if (view === "son") page(true); } if (x === P.ROOT || x === P.SCALE) sndSync(); arpSeen = [x, performance.now()]; if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); if (x >= E && x < E + 8) paint.get("fm")?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => { if (view === "arp") { arpTurn(); arpKnob(k); } else if (view === "mix") { mixTurn(); mixKnob(k); } else { if (view === "son") sonTurn(); hot([k]); } });
     on("hist", undos); on("rec", recs); on("sound", () => sndSync()); on("page", () => { if (view === "son") page(); }); on("fm", () => { if (view === "son" && fam() === "EDIT") paint.forEach((f) => f()); }); on("op", () => { if (view === "son" && fam() === "EDIT" && cur().fm) page(); }); on("reload", () => { build(); tabs(); }); sndSync = buildSound($("snd"), { dev, el, say, S: snd, host: () => view === "son" ? $("pg") : $(view) }); on("goto", follow); on("eu", () => { if (!dev.eu?.hand || view === "jeu") return; if (view === "seq") seqUI.show(2); else { setTab(2); mode("seq"); } }); on("lost", lost);
     $("hi").hidden = true; $("st").textContent = `App ${APP} · Skiff ${dev.version.replace(/^\D+/, "")}`; $("st").classList.toggle("demo", !!demo);
     if (dev.recovered) say("Effets ou solo restés en place au dernier branchement : réglages d'origine remis.");
@@ -268,7 +270,7 @@ function strips(M) {
   mixPaint = () => { pt.forEach((f) => f()); S.forEach((c, i) => c.classList.toggle("sel", i === dev.sel)); quant(); }; mixPaint();
 }
 // --- Arp : en haut les quatre potards, dessous une ligne par page du FM-1, huit cases égales. Le cadre : la page que les potards contrôlent
-const lastArp = {}; let arpFrame = () => {}, arpKnob = () => {}, arpAt = 0, arpSeen = null;
+let arpHear = () => {}, arpFrame = () => {}, arpKnob = () => {}, arpAt = 0, arpSeen = null;
 // un réglage et un potard qui bougent ensemble disent quelle page est ouverte (les deux messages arrivent dans un ordre ou l'autre)
 // sur les pages du patch FM6, un potard remet aussi SLOT, ALGO et FEEDBACK d'aplomb : ça ne dit rien de la page
 const sonTurn = () => { const f = fam(); if (!DECK(f) || dev.loc?.page?.fm && [E, E + 1, E + 7].includes(arpSeen?.[0]) || !arpSeen || dev.loc?.fam !== f || performance.now() - arpSeen[1] > 150) return; const i = dev.turned(f, arpSeen[0]), n = i < 0 ? -1 : pages().indexOf(FAM[f].pages[i]); if (n >= 0 && n !== (sub[f] || 0)) { sub[f] = n; page(true); } };
@@ -277,13 +279,19 @@ function buildArp() {
   const A = $("arp"), side = el("div", "aps"), box = el("div", "arps"), pgs = FAM.ARP.pages; paint = new Map(); A.innerHTML = ""; A.style.setProperty("--c", COL[dev.sel]); A.append(side, box);
   const nm = dev.dsc(P.AMODE).names, labs = dev.t.map((t, i) => {
     const r = el("div", "lab"); r.style.setProperty("--c", COL[i]); const m = el("button", "mu", "<b></b><span></span>"); m.firstChild.textContent = i + 1;
-    m.onclick = () => { const v = dev.t[i].p[P.AMODE]; if (v) lastArp[i] = v; dev.tset(i, P.AMODE, v ? 0 : lastArp[i] || 1); paint.get(P.AMODE)(); mixPaint(); }; r.append(m); side.append(r); return [r, m]; });
+    m.onclick = () => { const v = dev.t[i].p[P.AMODE]; dev.tset(i, P.AMODE, v ? 0 : dev.lastArp[i] || 1); paint.get(P.AMODE)(); mixPaint(); }; r.append(m); side.append(r); return [r, m]; });
   const lb = () => labs.forEach(([r, m], i) => { const v = dev.t[i].p[P.AMODE]; r.classList.toggle("off", !v); m.lastChild.textContent = nm[v]; m.setAttribute("aria-label", `Arpège de la piste ${i + 1}`); });
   const P2 = pgs.map((q, i) => {
     const p = el("section", "apg"); p.setAttribute("aria-label", `Page ${i + 1} du FM-1`); box.append(p);
     q.ids.forEach((x, k) => { if (x === P.AMODE) long(p, x, 5, box); else if (x === P.ARATE) times(p, x, ["1/4", "1/8", "8T", "1/16", "16T", "1/32"], 3); else if (x === P.AOCT) pick(p, x, 2); else if (cont(x)) level(p, x); else fader(p, k, x); p.lastChild.dataset.k = k; });
     return p;                      // toucher une case règle sa valeur : la page des potards ne bouge pas
   });
+  // à gauche, l'arpège dessiné, aux proportions de l'onde du LFO
+  const Z = el("div", "t scv"), NN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], T = dev.sel, q = (x) => dev.t[T].p[x]; box.prepend(Z); box.classList.add("av");
+  const V = arpView(Z, () => ({ a: { mode: q(P.AMODE), oct: q(P.AOCT), gate: q(P.AGATE), swing: q(P.ASWING), prob: q(P.APROB), order: q(P.AORDER) }, heard: dev.heard[T], name: (n) => NN[n % 12] + (Math.floor(n / 12) - 1), label: `${nm[q(P.AMODE)]} · ${show(dev.dsc(P.ARATE), q(P.ARATE))[0]}`, tag: (ns) => ns.length > 1 ? nameOf(ns) || "" : "" }));
+  arpHear = (e) => { if (e.t === T) { V.draw(); V.flash(e.n); } }; let was = [P.AMODE, P.AOCT, P.AORDER].map((x) => q(x)).join();
+  const vd = () => { const k = [P.AMODE, P.AOCT, P.AORDER].map((x) => q(x)).join(); if (k !== was) { was = k; dev.heard[T].g = []; } V.draw(); };
+  for (const x of [P.AMODE, P.ARATE, P.AOCT, P.AGATE, P.ASWING, P.APROB, P.AORDER]) { const f = paint.get(x); paint.set(x, () => { f(); vd(); }); }
   arpFrame = (i) => { arpAt = i; if (i) box.querySelector(".over")?.remove(); P2.forEach((p, k) => p.classList.toggle("act", k === i)); };
   arpKnob = (k) => { for (const e of [P2[arpAt].children[k]]) { e.classList.add("hot"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("hot"), 700); } };
   arpFrame(dev.loc?.fam === "ARP" ? Math.max(0, pgs.indexOf(dev.loc.page)) : 0);

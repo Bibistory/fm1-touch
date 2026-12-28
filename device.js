@@ -21,7 +21,7 @@ export class Device extends EventTarget {
     for (const [i, o] of ports(access)) {
       seen = true;
       const d = new Device();
-      d.link = new Link(i, o, { push: (c, a) => d.push(c, a), cast: (a) => d.cast(a), clock: (b) => d.clock(b), note: (n) => { d.note = [n, performance.now()]; d.struck(); } });
+      d.link = new Link(i, o, { push: (c, a) => d.push(c, a), cast: (a) => d.cast(a), clock: (b) => d.clock(b), note: (n, c) => { d.note = [n, performance.now()]; d.struck(); d.hear(c, n); } });
       try { await d.link.ask(C.INFO, [], { timeout: 700, retries: 2 }).then((a) => d.info(a)); } catch (e) { d.link.close(); if (e.user) throw e; continue; }
       try { await d.load(progress); } catch (e) { d.close(); throw e; }
       return d;
@@ -171,7 +171,10 @@ export class Device extends EventTarget {
     else { this.hist.add({ t: this.sel, id: this.id(x), from: this.val(x), to: v }); this.t[this.sel].p[this.id(x)] = v; const p = this.send(this.sel, this.id(x), v); if (x === P.ITYPE) p.then(() => this.readInsert()).then(() => this.emit("page"), () => {}); if (x === E + 7) p.then(() => this.fmLater(1)); }
     if (x >= E && x < E + 8 && this.t[this.sel].eng === 12) this.emit("fm");
   }
-  tset(t, id, v) { const d = this.desc.get(id); v = Math.max(d.min, Math.min(d.max, Math.round(v))); if (v !== this.t[t].p[id]) { this.hist.add({ t, id, from: this.t[t].p[id], to: v }); this.t[t].p[id] = v; this.send(t, id, v); } }
+  lastArp = {}; arSrc = {};                 // par piste : le dernier mode d'arpège, et les accords d'où vient l'arpège écrit dans le motif
+  // sans passer par l'historique
+  quiet(t, id, v) { if (v !== this.t[t].p[id]) { this.t[t].p[id] = v; this.send(t, id, v); this.emit("changed", { x: id }); } }
+  tset(t, id, v) { if (id === P.AMODE && !v && this.t[t].p[id]) this.lastArp[t] = this.t[t].p[id]; const d = this.desc.get(id); v = Math.max(d.min, Math.min(d.max, Math.round(v))); if (v !== this.t[t].p[id]) { this.hist.add({ t, id, from: this.t[t].p[id], to: v }); this.t[t].p[id] = v; this.send(t, id, v); } }
   // l'INSERT d'une piste : [type, A, B, C, mix]. Les bornes de A, B et C dépendent du type, d'où l'écriture sans desc. Le type part en dernier
   insOf(t) { return [P.ITYPE, P.IA, P.IB, P.IC, P.IMIX].map((id) => this.t[t].p[id]); }
   insSet(t, a) { [[P.IA, a[1]], [P.IB, a[2]], [P.IC, a[3]], [P.IMIX, a[4]], [P.ITYPE, a[0]]].forEach(([id, v]) => { const o = this.t[t].p[id]; if (v === undefined || v === o) return; this.hist.add({ t, id, from: o, to: v }); this.t[t].p[id] = v; this.send(t, id, v); }); }
@@ -228,7 +231,7 @@ export class Device extends EventTarget {
   push(c, a) {
     if (c === C.CHANGED) {
       const x = a[0] === 1 ? G + a[1] : a[1] + (a[0] === 2 ? 128 : 0), v = rd(a, 2);
-      if (x >= G) { if (this.ready && this.g[x - G] !== v) this.hist.fromUnit({ id: x - G, from: this.g[x - G], to: v }); this.g[x - G] = v; } else if (this.t[this.sel]) { if (this.isHeld(this.sel, x)) return; const fm7 = this.t[this.sel].eng === 12 && x === this.pe + 7; if (fm7 && this.t[this.sel].p[x] !== v) this.fmLater(!this.loc?.page?.fm); if (this.ready && x !== P.MUTE && !(fm7 && (this.loc?.page?.fm || performance.now() - (this.fmt || -1e4) < 900)) && this.t[this.sel].p[x] !== v) this.hist.fromUnit({ t: this.sel, id: x, from: this.t[this.sel].p[x], to: v }); this.t[this.sel].p[x] = v; if (x === P.MUTE) this.mute[this.sel] = !!v; }
+      if (x >= G) { if (this.ready && this.g[x - G] !== v) this.hist.fromUnit({ id: x - G, from: this.g[x - G], to: v }); this.g[x - G] = v; } else if (this.t[this.sel]) { if (this.isHeld(this.sel, x)) return; const fm7 = this.t[this.sel].eng === 12 && x === this.pe + 7; if (fm7 && this.t[this.sel].p[x] !== v) this.fmLater(!this.loc?.page?.fm); if (this.ready && x !== P.MUTE && !(fm7 && (this.loc?.page?.fm || performance.now() - (this.fmt || -1e4) < 900)) && this.t[this.sel].p[x] !== v) this.hist.fromUnit({ t: this.sel, id: x, from: this.t[this.sel].p[x], to: v }); if (x === P.AMODE && !v && this.t[this.sel].p[x]) this.lastArp[this.sel] = this.t[this.sel].p[x]; this.t[this.sel].p[x] = v; if (x === P.MUTE) this.mute[this.sel] = !!v; }
       if (this.ready && x < G) this.pickSeen(x);
       if (this.ready) { this.emit("changed", { x: x >= this.pe && x < G ? E + x - this.pe : x }); if (x === P.ITYPE) this.readInsert().then(() => this.emit("page"), () => {}); }
     } else if (c === C.TCHANGED) {
@@ -644,6 +647,13 @@ export class Device extends EventTarget {
   laneOnce() { if (this.kind() === "lane" && !this.lsure[this.t[this.sel].eng]) this.laneAbs(); }
   // une touche du clavier choisit la voie qu'elle joue, si le FM-1 envoie ses notes en MIDI. Mix voies le fait seul, Voies non.
   // Sans ces notes, l'app ne sait pas laquelle : elle remet alors le FM-1 sur la voie affichée, pour que les potards ne la quittent pas
+  // l'arpège tel qu'il sonne (NOTES OUT ALL : la piste n sur le canal n) ; un silence, et c'est un nouvel accord
+  heard = Array.from({ length: 6 }, () => ({ g: [], at: 0, known: null }));
+  hear(t, n) {
+    const h = this.heard[t], now = performance.now(); if (!h || !this.t[t]?.p[P.AMODE]) return; if (this.playing && this.steps[t][this.head[t]]?.time === 0 && this.steps[t][this.head[t]].notes.includes(n)) return;
+    const per = [24, 12, 6, 3, 8, 4, 48, 96, 192, 384][this.t[t].p[P.ARATE]] / 24 * 60000 / this.g[0]; if (now - h.at < 12 && h.g.length) { if (!h.g.at(-1).includes(n)) h.g.at(-1).push(n); } else { if (now - h.at > Math.max(1200, per * 4)) { h.g = []; h.known = null; } h.g.push([n]); if (h.g.length > 72) h.g.shift(); }
+    h.at = now; this.emit("heard", { t, n });
+  }
   struck() { const now = performance.now(); if (this.nav || this.kind() !== "lane" || now - this.note[1] > 120 || now - this.ktime > 120) return; const l = laneOf(this.note[0]); this.ktime = -1e4; if (l === this.lane) return; this.pickSet("lane", l); if (this.loc.page.n === 19) this.laneAbs(); }
   async pickTo(k, v) {
     let d = v - this[k]; const on = this.panel && this.sure && this.kind() === k && !this.nav; this.pickSet(k, v); if (k === "lane") return on ? this.laneAbs() : void (this.lsure[this.t[this.sel].eng] = false); if (k === "glane" && !on) this.gsure = false; if (!on || !d && (k !== "glane" || this.gsure)) return;
