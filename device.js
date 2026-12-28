@@ -561,7 +561,7 @@ export class Device extends EventTarget {
     if (dn) this.dt = now;
     if (!up || this.nav || fx || now - this.dt > 280 || b) return;      // tenu : une couche, pas une page
     const lab = PANEL_BTN.findIndex((m) => up >> m & 1);
-    if (lab === B.HOME) { this.loc = { fam: null }; return this.emit("goto", this.loc); }
+    if (lab === B.HOME) { const again = this.loc?.fam === null; this.loc = { fam: null }; return this.emit("goto", { fam: null, again }); }      // déjà là : le petit écran passe aussi à son autre vue
     const f = Object.keys(FAM).find((k) => FAM[k].btn === lab);
     if (!f) { if (lab === B.SAVE) { this.loc = { fam: "?" }; this.sure = false; this.emit("save"); } return; }
     const v = vis(f, this.eng); if (!v.length) return;

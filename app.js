@@ -7,6 +7,7 @@ import { buildPads } from "./pads.js";
 import { buildSave } from "./save.js";
 import { buildDeck, vizHead } from "./deck.js";
 import { buildHome } from "./home.js";
+import { buildOrbit } from "./orbit.js";
 import { ib, ico } from "./icons.js";
 import { arpView } from "./arpview.js";
 import { nameOf } from "./deck.js";
@@ -19,7 +20,7 @@ const quant = () => { const b = $("lq"), l = dev.launch; if (b.l === l) return; 
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-const APP = 41; let sav = null; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
+const APP = 42; let sav = null; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
 
 // --- branchement
 async function connect(isDemo) {
@@ -145,20 +146,22 @@ function page(same) {
   if (z[1] && !pages().length) { zone = 0; return page(); }
   const dk = DECK(z[1]); p.classList.toggle("dk", dk); $("son").classList.toggle("dk", dk);
   if (dk) { const f = z[1]; deck = { key: f, frame: buildDeck(p, { dev, el, drag, keys, pad, pick, long, times, level, env, paint, norm, put, cont, dead, say, flat: (t) => flats[t], pages: pages(), cur: cur(), open: (q) => { sub[f] = pages().indexOf(q); page(true); open(); } }) }; sndSync(); return vw(); }
-  $("vw").hidden = true; sndSync(); const h = buildHome(p, { dev, el, COL, drag, keys, level, pick, paint, cont, dead, say });
+  $("vw").hidden = true; sndSync(); p.classList.toggle("orbs", orbit); const h = (orbit ? buildOrbit : buildHome)(p, { dev, el, COL, drag, keys, level, pick, paint, cont, dead, say });
   homeOff = h.off; mixPaint = () => { h.mix(); quant(); }; mixPaint();
 }
+let orbit = false;                                              // Home, second appui : la vue animée
 const open = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
 // Punch FX, second appui : l'écran de la page où est vraiment le FM-1 ; à défaut, celui d'avant
 let leaving = false, before = "son";
 function leave() { leaving = true; try { if (dev?.loc) follow(dev.loc); } finally { leaving = false; } if (view === "jeu") mode(before); }
-function follow({ fam: f, page: q }) {
+function follow({ fam: f, page: q, again }) {
+  if (f) orbit = false; else if (again && view === "son" && !zone && !snd.open && $("sav").hidden) { orbit = !orbit; return page(); }
   if (view !== "jeu") sav?.close();
   if (view === "jeu" && !leaving) return; if (f === "GLO") { const i = FAM.GLO.pages.indexOf(q); if (view !== "mix") mode("mix"); else mixFrame(i); return; }
   if (f === "SEQ") { const i = FAM.SEQ.pages.indexOf(q); if (view === "seq") return seqUI.show(i); setTab(i); return mode("seq"); } if (f === "ARP") { if (view !== "arp") mode("arp"); else arpFrame(FAM.ARP.pages.indexOf(q)); return; }
   const z = ZONES.findIndex((x) => x[1] === f); if (z < 0) return; zone = z; snd.open = null; if (f) sub[f] = Math.max(0, vis(f, dev.eng).indexOf(q)); if (view === "son") page(true); else mode("son"); }
 function tabs() { recs(); spk(); [...$("tr").children].forEach((b, i) => { b.setAttribute("aria-pressed", i === dev.sel); b.classList.toggle("off", dev.mute[i]); const g = dev.t[i].eng; if (b.g !== g) { b.g = g; b.innerHTML = `${icon(g)}<b>${i + 1}</b>`; b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.engines[g]}`); } }); }
-const goZone = (i) => { sav?.close(); zone = i; snd.open = null; if (view !== "son") return mode("son"); page(); open(); }; $("m0").onclick = () => goZone(0);
+const goZone = (i) => { const again = !i && dev && view === "son" && !zone && $("sav").hidden && !snd.open; orbit = again && !orbit; sav?.close(); zone = i; snd.open = null; if (view !== "son") return mode("son"); page(); open(); }; $("m0").onclick = () => goZone(0);
 NAV.innerHTML = ZONES.slice(1).map((z) => `<button><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${z[2]}"/></svg>${z[0]}</button>`).join(""); [...NAV.children].forEach((b, i) => { b.onclick = () => goZone(i + 1); });
 // la colonne des haut-parleurs, au même endroit partout : allumé, la piste joue ; barré, elle est coupée. En mode « Effacer » de Séq, elle vide la piste
 $("sp").innerHTML = COL.map((c) => `<button style="--c:${c}"></button>`).join(""); [...$("sp").children].forEach((b, i) => { const f = () => { if (dev) dev.toggle(i).catch(() => {}); }; b.onpointerdown = f; b.onclick = (e) => { if (!e.detail) f(); }; });
