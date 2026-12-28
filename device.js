@@ -501,9 +501,10 @@ export class Device extends EventTarget {
   }
 
   // --- panneau : boutons, touches, encodeurs simulés
-  contacts(btn, keys) { return this.link.ask(C.PANEL, [0, btn & 127, btn >> 7, keys & 127, keys >> 7 & 127, keys >> 14 & 127, keys >> 21 & 127]); }
-  enc(role, s) { return this.link.ask(C.PANEL, [1, role, s & 127], { retries: 0 }); }
-  async tap(b) { await this.contacts(1 << b, 0); await wait(30); await this.contacts(0, 0); await wait(45); }
+  mine = 0; contacts(btn, keys) { if (btn) this.mine = PANEL_BTN.reduce((m, p, i) => btn >> i & 1 ? m | 1 << p : m, 0); return this.link.ask(C.PANEL, [0, btn & 127, btn >> 7, keys & 127, keys >> 7 & 127, keys >> 14 & 127, keys >> 21 & 127], { front: true }); }
+  enc(role, s) { return this.link.ask(C.PANEL, [1, role, s & 127], { retries: 0, front: true }); }
+  // rend faux si l'appui a traîné : au-delà de 280 ms, le FM-1 y voit un bouton tenu, et ne change pas de page
+  async tap(b) { const t = performance.now(); await this.contacts(1 << b, 0); await wait(30); await this.contacts(0, 0); const ok = performance.now() - t < 260; await wait(45); return ok; }
   // effets sur tout le mix : FX tenu + touches (dans l'ordre d'appui) + les potards. xy : filtre -100..100, crush 0..100 ;
   // thr : envoi écho 0..100 ; dep : intensité 0..100, ou shi : shimmer quand une octave joue (le potard 4 change de rôle)
   master(w) { if (!this.panel) return; this.mw = w; if (!this.mrun) this.mrun = this.masterPump().catch(() => {}).finally(() => { this.mrun = null; this.me = performance.now(); }); }
@@ -531,6 +532,7 @@ export class Device extends EventTarget {
     const d = to > k[i] ? 1 : -1, back = Math.max(min, Math.min(100, k[i] - d));
     await this.enc(EN.K1 + i, -d * sg); await wait(2); k[i] = back; const n = Math.max(-60, Math.min(60, to - back)); await this.enc(EN.K1 + i, n * sg); await wait(2); k[i] = back + n;
   }
+  pressed = 0; async until(ok) { if (!this.follow) return true; for (let i = 0; i < 12 && !ok(); i++) await wait(15); return !!ok(); }
   // ouvre la page sur le petit écran : bouton de la famille, SELECT à fond à gauche, puis n crans
   go(fam, page) {
     if (!this.panel || !this.bpmLock || this.mrun || this.ms?.down) return; this.want = [fam, page]; if (this.nav) return;
@@ -540,11 +542,16 @@ export class Device extends EventTarget {
         const [f, p] = this.want; this.want = null;
         if (!f) { if (this.loc?.fam !== null || !this.loc) { if (!this.loc) { await this.tap(B.EDIT); await this.enc(EN.SELECT, -40); await wait(35); this.pn = 15; this.sure = true; } await this.tap(B.HOME); } this.loc = { fam: null }; continue; }
         if (this.loc?.fam === f && this.loc.page === p) continue;
-        await this.tap(FAM[f].btn); await this.enc(EN.SELECT, -40); await wait(35);
-        const n = detents(f, p, this.eng); if (n) { await this.enc(EN.SELECT, n); await wait(35); }
-        this.at({ fam: f, page: p }, true); if (p.fm) await this.opSync();
+        // le miroir renvoie l'appui que le FM-1 a vraiment reçu (pas les crans). S'il manque, on recommence
+        const n = detents(f, p, this.eng); let ok = false;
+        for (let i = 0; i < 6 && !ok && !(this.want && i); i++) {
+          if (i) await wait(120);
+          this.clash = false; this.pressed = 0; ok = await this.tap(FAM[f].btn); if (ok) ok = await this.until(() => this.pressed); if (!ok) continue;
+          await this.enc(EN.SELECT, -40); await wait(35); if (n) { await this.enc(EN.SELECT, n); await wait(35); } if (this.clash) ok = false;
+        }
+        this.at({ fam: f, page: p }, ok); if (!ok) this.hr = null; this.opened = p.n; if (p.fm) await this.opSync();
       }
-    })().catch(() => { this.loc = null; }).finally(() => setTimeout(() => { this.nav = false; if (this.want) this.go(...this.want); }, 80));
+    })().catch(() => { this.loc = null; }).finally(() => setTimeout(() => { this.nav = false; this.nt = performance.now(); if (this.want) this.go(...this.want); }, 80));
   }
   // --- suivi des boutons du FM-1 (les enregistrements T et K du miroir d'écran)
   async setFollow(on) { if (!this.panel || on === this.follow || this.castFails > 3) return; this.follow = on; await this.link.ask(C.CAST, [on ? 1 : 0]).catch(() => {}); }
@@ -552,7 +559,8 @@ export class Device extends EventTarget {
     if (a.length === 1) { this.castFails++; this.sure = false; this.follow = false; if (this.castFails <= 3) setTimeout(() => this.wantFollow && this.setFollow(true), 500); return; }
     const ty = u32(a, 6) >>> 24, w = u32(a, 11), s = u32(a, 16) | 0;
     const fx = this.mrun || this.ms?.down || performance.now() - (this.me || -1e4) < 150;      // les effets de Punch FX passent par le bouton FX : ni page, ni réglage
-    if (ty === 75) { if (fx) return; const r = w & 255; if (this.eu) { const k = r - EN.K1; if (k >= 0 && k < 4) { this.euKnob(k, s); this.emit("knob", { k }); } return; } if (r === EN.PRESETS && this.onStep() && !this.nav) this.hop ? this.hopMoved(s) : this.stepMoved(s); if (this.loc?.page?.fm && !this.nav) { if (r === EN.PRESETS && performance.now() > (this.ours || 0)) this.opSet(this.fop + s); else if (r >= EN.K1) { this.fkt = performance.now(); this.fmLater(); } } if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
+    if (ty === 75) { if (fx) return; const r = w & 255; if (this.lb) { this.layer1 = true; if (this.nav) this.clash = true; }      // bouton + potard : une couche, le FM-1 ne change pas de page
+      if (this.eu) { const k = r - EN.K1; if (k >= 0 && k < 4) { this.euKnob(k, s); this.emit("knob", { k }); } return; } if (r === EN.PRESETS && this.onStep() && !this.nav) this.hop ? this.hopMoved(s) : this.stepMoved(s); if (this.loc?.page?.fm && !this.nav) { if (r === EN.PRESETS && performance.now() > (this.ours || 0)) this.opSet(this.fop + s); else if (r >= EN.K1) { this.fkt = performance.now(); this.fmLater(); } } if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
     if (ty === 67) return this.check(u32(a, 11));
     if (ty !== 84) return;
     const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
@@ -566,15 +574,16 @@ export class Device extends EventTarget {
       else if (eu && wk === EUCLID) return this.euEnd();
       else if (!eu) { if (bk >= 0 && isDrum(this.t[this.sel].eng)) this.glane = bk; if (wk === EUCLID) this.euHand(); else if (wk >= 0) { clearTimeout(this.tt); this.tt = setTimeout(() => this.reread().catch(() => {}), 120); } }
     }
-    if (dn) this.dt = now;
-    if (!up || this.nav || fx || now - this.dt > 280 || b) return;      // tenu : une couche, pas une page
+    if (dn) { this.dt = now; if (!this.nav) this.opened = null; }
+    if (up && this.nav && !this.mrun) { if (up & ~this.mine) this.clash = true; else this.pressed++; }      // un doigt sur le FM-1 pendant que l'app change de page : à vérifier
+    const lay = this.layer1; if (!b) this.layer1 = false; if (!up || this.nav || fx || lay || now - this.dt > 280 || b) return;      // tenu : une couche, pas une page
     const lab = PANEL_BTN.findIndex((m) => up >> m & 1);
     if (lab === B.HOME) { const again = this.loc?.fam === null; this.loc = { fam: null }; return this.emit("goto", { fam: null, again }); }      // déjà là : le petit écran passe aussi à son autre vue
     const f = Object.keys(FAM).find((k) => FAM[k].btn === lab);
     if (!f) { if (lab === B.SAVE) { this.loc = { fam: "?" }; this.sure = false; this.emit("save"); } return; }
     const v = vis(f, this.eng); if (!v.length) return;
     const same = this.loc?.fam === f, old = this.lastPage?.[f], p = same ? this.after(v) : v.includes(old) ? old : v[0];
-    this.at({ fam: f, page: p }, same ? this.sure : !!old && old === p); this.emit("goto", this.loc); if (p.fm) this.opSync();
+    this.pf = f; this.pt0 = now; this.at({ fam: f, page: p }, this.hr !== null && (same ? this.sure : !!old && old === p)); this.emit("goto", this.loc); if (p.fm) this.opSync();
   }
   // la page où l'on est. sure : certaine (l'app l'a ouverte, ou le FM-1 l'a confirmée), et pas seulement déduite
   sure = false; pn = -1; wins = new Map(); at(l, sure) { this.loc = l; this.sure = sure; this.pn = l.page.n; (this.lastPage ??= {})[l.fam] = l.page; if (l.page.fm) this.fw[l.page.n] = l.page.win; }
@@ -584,16 +593,16 @@ export class Device extends EventTarget {
   // un potard vient de changer le réglage x : la page du FM-1 est forcément la sienne (rattrape un cran de SELECT manqué)
   turned(fam, x) {
     const l = FAM[fam].pages, has = (p) => idsOf(p, this).includes(x), i = this.loc?.page && has(this.loc.page) ? l.indexOf(this.loc.page) : l.findIndex(has); if (i < 0 || this.nav || performance.now() - (this.kt || -1e4) > 150 || performance.now() - (this.st || -1e4) < 400) return -1;
-    if (l[i] !== this.loc?.page) { this.hr = null; this.at({ fam, page: l[i] }, true); } return i;
+    if (l[i] !== this.loc?.page) { this.hr = null; this.at({ fam, page: l[i] }, false); } return i;
   }
   stepped(s) {
-    this.st = performance.now();
+    this.st = performance.now(); this.opened = null;
     const f = this.loc?.fam; if (!f || !FAM[f]) return; const v = vis(f, this.eng), d = Math.sign(s); let i = v.indexOf(this.loc.page);
     for (let n = Math.abs(s); n; n--) {                 // une page à fenêtres les fait défiler avant de laisser la place
       const w = (this.wins.get(v[i]) || 0) + d; if (v[i]?.w && w >= 0 && w < v[i].w) { this.wins.set(v[i], w); continue; }
       if (!v[i + d]) break; i += d; if (v[i].w) this.wins.set(v[i], d > 0 ? 0 : v[i].w - 1);
     }
-    if (v[i] === this.loc.page || !v[i]) return; this.at({ fam: f, page: v[i] }, this.sure); this.emit("goto", this.loc); if (v[i].fm) this.opSync();
+    if (v[i] === this.loc.page || !v[i]) return; this.at({ fam: f, page: v[i] }, this.sure && this.hr !== null); this.emit("goto", this.loc); if (v[i].fm) this.opSync();
   }
 
   // --- la page, confirmée par le FM-1. Une fois par seconde, le miroir d'écran envoie une empreinte (cast.c cast_hash) :
@@ -603,7 +612,8 @@ export class Device extends EventTarget {
   toTrack(t) { if (t !== this.sel) { this.sel = t; this.cur = 0; this.hr = null; } }
   hr = null; cur = 0;                         // hr : ce reste. cur : le pas choisi sur le FM-1 (NOTES, FEEL)
   check(h) {
-    if (this.nav || this.mrun || this.ms?.down || this.tooling || !/2\.8/.test(this.version)) return; const now = performance.now();
+    if (this.nav || this.mrun || this.ms?.down || this.tooling || !/2\.8/.test(this.version)) return; const now = performance.now(), idle = now - Math.max(this.nt || 0, this.dt || 0, this.st || 0, this.kt || 0, this.kt2 || 0);
+    if (idle < 350) return;      // une empreinte prise juste avant un geste montre encore l'ancienne page
     if (this.hr !== null) {
       const x = Math.imul(h - this.hr | 0, INV) >>> 0, n = x >>> 4 & 255, home = x >>> 12 & 3, menu = x >>> 14 & 3, layer = x >>> 16 & 255;
       if ((x & 15) === this.sel && n < NPAGES && home < 2 && menu < 3 && layer < 16 && x >>> 24 < 64) {
@@ -611,11 +621,17 @@ export class Device extends EventTarget {
         return;
       }
     }
+    // plus de référence, et une page seulement déduite : la rouvrir met les deux écrans d'accord
+    if (!this.sure && this.loc?.page && idle > 900 && this.follow) { this.hr = null; const l = this.loc; this.loc = { fam: "?" }; return this.go(l.fam, l.page); }
     this.hr = null; if (!this.sure || this.pn < 0 || !this.loc || this.loc.fam === "?" || this.loc.page && !vis(this.loc.fam, this.eng).includes(this.loc.page) || now - Math.max(this.dt || 0, this.st || 0, this.kt || 0, this.kt2 || 0) < 400) return;
     this.hr = h - Math.imul(this.sel | this.pn << 4 | (this.loc.fam === null) << 12 | this.cur << 24, M7) | 0;
   }
   truth(n, home, cur) {
     const l = pageNo(n); if (l && !home && !vis(l.fam, this.eng).includes(l.page)) { this.hr = null; this.sure = false; return; }
+    // de même pour la page que l'app vient d'ouvrir : si l'empreinte dit autre chose, on repart de zéro
+    const o = this.opened; this.opened = null; if (o != null && this.loc?.page?.n === o && (home || n !== o)) { this.hr = null; this.sure = false; return; }
+    // le bouton qu'on vient d'enfoncer sur le FM-1 dit la famille à coup sûr : une empreinte qui la contredit part d'une mauvaise référence
+    if (this.pf && this.pf === this.loc?.fam && (home || l?.fam !== this.pf) && performance.now() - this.pt0 < 2500) { this.hr = null; this.sure = false; this.pf = null; return; } this.pf = null;
     this.checked = (this.checked || 0) + 1; this.sure = true; this.pn = n;
     if (cur !== this.cur) { this.cur = cur; this.emit("cursor", cur); }
     if (home) { if (this.loc?.fam === null) return; this.loc = { fam: null }; return this.emit("goto", this.loc); }

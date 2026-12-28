@@ -31,7 +31,7 @@ export class Link {
     if (key) { const o = this.q.find((x) => x.key === key); if (o) { o.args = args; return o.p; } }
     const it = { cmd, args, key, timeout, retries };
     it.p = new Promise((a, b) => { it.ok = a; it.ko = b; });
-    if (front) this.q.unshift(it); else this.q.push(it);
+    it.front = !!front; if (front) { const i = this.q.findIndex((x) => !x.front); this.q.splice(i < 0 ? this.q.length : i, 0, it); } else this.q.push(it);      // les pressées gardent leur ordre
     this.pump();
     return it.p;
   }

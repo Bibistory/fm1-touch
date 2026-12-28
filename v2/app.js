@@ -74,7 +74,7 @@ const fam = () => ZONES[zone][1], pages = () => vis(fam(), dev.eng), cur = () =>
 function page(same) {
   if (same && deck && deck.key === fam() && deck.frame(cur())) return sndSync(); deck = null; sonOff(); sonOff = () => {}; mixPaint = () => {};
   const p = $("pg"), f = fam(); if (f && !pages().length) { zone = 0; return page(); } paint = new Map(); p.innerHTML = ""; p.className = f ? "" : orbit ? "orbs" : "home"; lit();
-  if (f) { const ps = pages(), q = cur(); deck = { key: f, ...buildDeck(p, { dev, kit, paint, say, pages: ps, cur: q, open: (n) => { sub[f] = pages().indexOf(n); page(true); go(); } }) }; return sndSync(); }
+  if (f) { const ps = pages(), q = cur(); deck = { key: f, ...buildDeck(p, { dev, kit, paint, say, pages: ps, cur: q, open: (n) => { sub[f] = pages().indexOf(n); page(true); go(); } }) }; for (const x of [P.ROOT, P.SCALE]) { const o = paint.get(x); if (o) paint.set(x, () => { o(); sndSync(); }); } return sndSync(); }
   const h = orbit ? buildOrbit(p, { dev, el, COL, drag, keys, paint, say, ...kit }) : buildHome(p, { dev, kit: flat, paint, COL, say, notes: () => { setTab(0); mode("seq"); } }); sonOff = h.off; mixPaint = h.mix; mixPaint(); sndSync();
 }
 const go = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
@@ -147,12 +147,15 @@ function mixTo(i) { mixAt = i; paint = new Map(); mixUI = buildMix($("mix"), { d
 
 // --- Arp : à gauche l'arpège de chaque piste, puis celui de la piste choisie, dessiné, et les quatre potards de la page
 let arpHear = () => {}, arpAt = 0;
-const arpTo = (i) => { if (i >= 0 && i !== arpAt) { arpAt = i; buildArp(); } };
+let arpUI = [];
+const arpFront = () => arpUI.forEach(({ b, R }, i) => { const o = i === arpAt; b.setAttribute("aria-pressed", o); R.classList.toggle("act", o); [...R.children].forEach((e, k) => { if (o) e.dataset.k = k; else delete e.dataset.k; }); });
+const arpTo = (i) => { if (i >= 0 && i !== arpAt) { arpAt = i; arpFront(); } };
 function buildArp() {
-  const A = $("arp"), pgs = FAM.ARP.pages, B = el("div", "tabs"), S = el("div", "stage"), side = el("div", "aps"), Z = el("section", "side"), F = el("section", "four"); paint = new Map(); A.innerHTML = ""; A.append(B, S); S.append(side, Z, F); F.setAttribute("aria-label", `Page ${arpAt + 1} du FM-1`);
-  pgs.forEach((q, i) => { const b = el("button", "", `<span>${["Mode", "Jeu"][i]}</span>`); b.setAttribute("aria-pressed", i === arpAt); b.onclick = () => { arpTo(i); dev.go("ARP", q); }; B.append(b); });
+  const A = $("arp"), pgs = FAM.ARP.pages, B = el("div", "tabs"), S = el("div", "stage"), side = el("div", "aps"), Z = el("section", "side"), F = el("div", "pair"); paint = new Map(); A.innerHTML = ""; A.append(B, S); S.append(side, Z, F);
+  pgs.forEach((q, i) => { const b = el("button", "", `<span>${["Mode", "Jeu"][i]}</span>`); b.onclick = () => { arpTo(i); dev.go("ARP", q); }; B.append(b); });
   const nm = dev.dsc(P.AMODE).names, T = dev.sel, q = (x) => dev.t[T].p[x], labs = COL.map((c, i) => { const m = el("button"); m.style.setProperty("--c", c); m.onclick = () => { const v = dev.t[i].p[P.AMODE]; dev.tset(i, P.AMODE, v ? 0 : dev.lastArp[i] || 1); paint.get(P.AMODE)?.(); mixPaint(); }; side.append(m); return m; });
-  pgs[arpAt].ids.forEach((x, k) => { if (x === P.AMODE) kit.long(F, x, 5, S); else if (x === P.ARATE) kit.times(F, x, ["1/4", "1/8", "8T", "1/16", "16T", "1/32"], 3); else if (kit.dead(x)) F.append(el("div", "nil")); else if (kit.cont(x)) kit.level(F, x); else kit.pick(F, x, 2); F.lastChild.dataset.k = k; });
+  // les deux pages restent là : les potards tiennent celle qui est pleine, l'autre se règle au doigt sans changer de page
+  arpUI = pgs.map((pg, n) => { const R = el("section", "four"); R.setAttribute("aria-label", `Page ${n + 1} du FM-1`); F.append(R); pg.ids.forEach((x) => { if (x === P.AMODE) kit.long(R, x, 5, S); else if (kit.dead(x)) R.append(el("div", "nil")); else if (x === P.ARATE) kit.times(R, x, ["1/4", "1/8", "8T", "1/16", "16T", "1/32"], 2); else if (kit.cont(x)) kit.level(R, x); else { const d = dev.dsc(x); kit.pick(R, x, 1); if (d.max - d.min > 2) R.lastChild.style.setProperty("--n", 2); } if (x === P.ARATE) R.lastChild.style.setProperty("--n", 2); }); return { b: B.children[n], R }; }); arpFront();
   const NN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], V = arpView(Z, () => ({ a: { mode: q(P.AMODE), oct: q(P.AOCT), gate: q(P.AGATE), swing: q(P.ASWING), prob: q(P.APROB), order: q(P.AORDER) }, heard: dev.heard[T], name: (n) => NN[n % 12] + (Math.floor(n / 12) - 1), label: `${nm[q(P.AMODE)]}, ${show(dev.dsc(P.ARATE), q(P.ARATE))[0]}`, tag: (ns) => ns.length > 1 ? nameOf(ns) || "" : "" }));
   arpHear = (e) => { if (e.t === T) { V.draw(); V.flash(e.n); } }; const K3 = () => [P.AMODE, P.AOCT, P.AORDER].map(q).join(); let was = K3();
   const vd = () => { const k = K3(); if (k !== was) { was = k; dev.heard[T].g = []; } V.draw(); };
@@ -185,8 +188,8 @@ function mode(v) {
   build(); tabs(); if (son) go(); if (v === "mix") dev.go("GLO", FAM.GLO.pages[mixAt]); if (v === "arp") dev.go("ARP", FAM.ARP.pages[arpAt]);
   if (v === "jeu" || v === "mix" || v === "arp") (async () => { for (let i = 0; i < 6; i++) await dev?.dumpTrack(i); await dev?.readPerform(); mixPaint(); })().catch(() => {}); else if (!son) dev.readPerform().catch(() => {});
 }
-// la barre du bas : d'abord ce qui touche les six pistes, puis ce qui touche la piste choisie
-const Z = (n) => ZONES.findIndex((z) => z[0] === n), NAV = [["Home", "son", 0], ["Mix", "mix"], ["Punch FX", "jeu"], null, ["Séq", "seq"], ["Arp", "arp"], ...["Engine", "Env", "LFO", "FX", "Scale"].map((n) => [n, "son", Z(n)])].map((q) => {
+// la barre du haut, en trois groupes et dans l'ordre des boutons du FM-1 : les vues d'ensemble, puis MIX ARP SEQ, puis FX SEL ENV LFO EDIT
+const Z = (n) => ZONES.findIndex((z) => z[0] === n), NAV = [["Home", "son", 0], ["Punch FX", "jeu"], null, ["Mix", "mix"], ["Arp", "arp"], ["Séq", "seq"], null, ...["FX", "Scale", "Env", "LFO", "Engine"].map((n) => [n, "son", Z(n)])].map((q) => {
   if (!q) { $("nav").append(el("i")); return null; } const [n, v, z] = q, b = el("button", v === "seq" || v === "arp" || z ? "tr" : "", n); $("nav").append(b);
   b.onclick = () => { if (v !== "son") return v === "jeu" && view === "jeu" ? leave() : mode(v); const again = !z && dev && view === "son" && !zone && $("sav").hidden && !snd.open; orbit = again && !orbit; sav?.close(); zone = z; snd.open = null; if (view !== "son") return mode("son"); page(); go(); }; return { b, v, z };
 });
