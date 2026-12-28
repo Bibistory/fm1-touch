@@ -20,7 +20,7 @@
 - **Punch FX** : six pistes, trois effets tenus par piste, effets sur tout le mix. Les réglages d'origine reviennent au lâcher. Un second appui sur Punch FX revient à la page où est le FM-1.
 - **Démo sans synthé** : le firmware Skiff compilé en WebAssembly (`demo/`).
 
-## Version 2
+## Version 2.1, l'autre style
 
 Dans `v2/` : le même moteur, un autre écran. On passe de l'une à l'autre à la connexion ou dans Save, et la connexion reprend toute seule. Sons, morceaux et combos gardés sur le téléphone sont communs.
 

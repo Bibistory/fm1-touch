@@ -21,7 +21,7 @@ const quant = () => { const b = $("lq"), l = dev.launch; if (b.l === l) return; 
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-const APP = 45; let sav = null; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
+const APP = 46; let sav = null; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
 
 // --- branchement
 async function connect(isDemo) {
@@ -39,7 +39,7 @@ async function connect(isDemo) {
     wanted = !isDemo; part = new Live(dev); window.fm1 = { dev, demo, live: part };
     const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail));
     on("head", () => { if (view === "son") vizHead(); if (view === "mix" && mixAt === 4) mixHead(); }); on("rung", (t) => { if (view === "son" && t === dev.sel) vizHead(); }); on("heard", (e) => { if (view === "arp") arpHear(e); }); on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); }); let usr = false; on("changed", ({ x }) => { if (x === E && usr !== !!dev.eng.usr) { usr = !usr; if (view === "son") page(true); } if (x === P.ROOT || x === P.SCALE) sndSync(); arpSeen = [x, performance.now()]; if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); if (x >= E && x < E + 8) paint.get("fm")?.(); mixPaint(); }); on("mix", () => { mixPaint(); tabs(); }); on("play", play); on("knob", ({ k }) => { if (view === "arp") { arpTurn(); arpKnob(k); } else if (view === "mix") { mixTurn(); mixKnob(k); } else { if (view === "son") sonTurn(); hot([k]); } });
-    sav = buildSave($("m5"), $("sav"), { dev, el, say, idle: () => { if (view === "jeu") offAll(); return part?.end(); }, other: { name: "Version 2", go: () => { location.href = "v2/#" + (demo ? "demo" : "go"); } } }); for (const n of ["proj", "sound", "play", "reload"]) on(n, () => sav.sync()); on("save", () => { if (view !== "jeu") sav.open(); }); on("hist", undos); on("rec", recs); on("sound", () => sndSync()); on("page", () => { if (view === "son") page(); }); on("fm", () => { if (view === "son" && fam() === "EDIT") paint.forEach((f) => f()); }); on("op", () => { if (view === "son" && fam() === "EDIT" && cur().fm) page(); }); on("reload", () => { build(); tabs(); }); sndSync = buildSound($("snd"), { dev, el, say, S: snd, host: () => view === "son" ? $("pg") : $(view) }); on("goto", follow); on("eu", () => { if (!dev.eu?.hand || view === "jeu") return; if (view === "seq") seqUI.show(2); else { setTab(2); mode("seq"); } }); on("lost", lost);
+    sav = buildSave($("m5"), $("sav"), { dev, el, say, idle: () => { if (view === "jeu") offAll(); return part?.end(); }, other: { name: "Version 2.1", go: () => { location.href = "v2/#" + (demo ? "demo" : "go"); } } }); for (const n of ["proj", "sound", "play", "reload"]) on(n, () => sav.sync()); on("save", () => { if (view !== "jeu") sav.open(); }); on("hist", undos); on("rec", recs); on("sound", () => sndSync()); on("page", () => { if (view === "son") page(); }); on("fm", () => { if (view === "son" && fam() === "EDIT") paint.forEach((f) => f()); }); on("op", () => { if (view === "son" && fam() === "EDIT" && cur().fm) page(); }); on("reload", () => { build(); tabs(); }); sndSync = buildSound($("snd"), { dev, el, say, S: snd, host: () => view === "son" ? $("pg") : $(view) }); on("goto", follow); on("eu", () => { if (!dev.eu?.hand || view === "jeu") return; if (view === "seq") seqUI.show(2); else { setTab(2); mode("seq"); } }); on("lost", lost);
     $("hi").hidden = true; $("st").textContent = `App ${APP} · Skiff ${dev.version.replace(/^\D+/, "")}`; $("st").classList.toggle("demo", !!demo);
     if (dev.recovered) say("Effets ou solo restés en place au dernier branchement : réglages d'origine remis.");
     else if (!dev.panel) say("Skiff 2.7 ou plus est nécessaire pour changer la page du FM-1 et pour les effets sur tout le mix.");
@@ -344,7 +344,7 @@ $("fs").onclick = () => { document.fullscreenElement ? document.exitFullscreen()
 document.addEventListener("fullscreenchange", () => { $("fs").hidden = !!document.fullscreenElement; }); if (matchMedia("(display-mode:fullscreen)").matches) $("fs").hidden = true;
 document.addEventListener("contextmenu", (e) => e.preventDefault()); mode("son");
 // une nouvelle version : avant la connexion, la page se recharge ; en plein jeu, elle le dit seulement
-$("hi").append(el("p", "ver", `App ${APP}`));
+$("vn").textContent = `Version ${APP}`;
 // en venant de la version 2 : la connexion reprend, et le premier doigt rend le plein écran et le son
 if (/^#(go|demo)$/.test(location.hash)) { const d = location.hash === "#demo"; history.replaceState(null, "", location.pathname); addEventListener("pointerup", () => { full(); demo?.sound(); }, { once: true }); connect(d); }
 if ("serviceWorker" in navigator) {

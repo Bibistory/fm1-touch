@@ -17,7 +17,7 @@ import { bar, cl, drag, el, keys, makeKit } from "./kit.js";
 import { buildDeck, vizHead } from "./deck.js";
 import { buildHome } from "./home.js";
 import { buildMix } from "./mix.js";
-const $ = (i) => document.getElementById(i), APP = 45, LAUNCH = ["Boucle", "Mesure", "Temps", "Direct"], WHEN = ["à la fin de la boucle", "à la prochaine mesure", "au prochain temps", "tout de suite"];
+const $ = (i) => document.getElementById(i), APP = 46, LAUNCH = ["Boucle", "Mesure", "Temps", "Direct"], WHEN = ["à la fin de la boucle", "à la prochaine mesure", "au prochain temps", "tout de suite"];
 const KEEP = el("button", "", ib("lock", "Garder")), LQ = el("button"); KEEP.id = "keep"; LQ.id = "lq";
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, part = null, sav = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {}, kit = null, flat = null;      // kit : les cases debout ; flat : couchées
@@ -57,7 +57,7 @@ function listen() {
   });
   on("mix", () => { mixPaint(); tabs(); }); on("play", play);
   on("knob", ({ k }) => { if (view === "mix") { mixTurn(); return mixUI.knob(k); } if (view === "arp") arpTurn(); else if (view === "son") sonTurn(); hot(k); });
-  sav = buildSave($("m5"), $("sav"), { dev, el, say, idle: () => { if (view === "jeu") offAll(); return part?.end(); }, other: { name: "Version 1", go: () => { location.href = "../#" + (demo ? "demo" : "go"); } } });
+  sav = buildSave($("m5"), $("sav"), { dev, el, say, idle: () => { if (view === "jeu") offAll(); return part?.end(); }, other: { name: `Version ${APP}`, go: () => { location.href = "../#" + (demo ? "demo" : "go"); } } });
   for (const n of ["proj", "sound", "play", "reload"]) on(n, () => sav.sync()); on("save", () => { if (view !== "jeu") sav.open(); }); on("hist", undos); on("rec", recs); on("sound", () => sndSync());
   on("page", () => { if (view === "son") page(); }); on("fm", () => { if (view === "son" && fam() === "EDIT") paint.forEach((f) => f()); }); on("op", () => { if (view === "son" && fam() === "EDIT" && cur().fm) page(); });
   on("reload", () => { build(); tabs(); }); sndSync = buildSound($("snd"), { dev, el, say, S: snd, host: () => view === "son" ? $("pg") : $(view) }); on("goto", follow);
@@ -197,7 +197,7 @@ const full = () => { if (!document.fullscreenElement && matchMedia("(pointer:coa
 $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
 $("fs").onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); };
 document.addEventListener("fullscreenchange", () => { $("fs").hidden = !!document.fullscreenElement; }); if (matchMedia("(display-mode:fullscreen)").matches) $("fs").hidden = true;
-document.addEventListener("contextmenu", (e) => e.preventDefault()); mode("son"); $("hi").append(el("p", "ver", `App ${APP}`));
+document.addEventListener("contextmenu", (e) => e.preventDefault()); mode("son"); $("vn").textContent = `Version ${APP}`;
 // en venant de l'autre version : la connexion reprend, et le premier doigt rend le plein écran et le son
 if (/^#(go|demo)$/.test(location.hash)) { const d = location.hash === "#demo"; history.replaceState(null, "", location.pathname); addEventListener("pointerup", () => { full(); demo?.sound(); }, { once: true }); connect(d); }
 if ("serviceWorker" in navigator) {
