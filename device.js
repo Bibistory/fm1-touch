@@ -649,8 +649,10 @@ export class Device extends EventTarget {
   // Sans ces notes, l'app ne sait pas laquelle : elle remet alors le FM-1 sur la voie affichée, pour que les potards ne la quittent pas
   // l'arpège tel qu'il sonne (NOTES OUT ALL : la piste n sur le canal n) ; un silence, et c'est un nouvel accord
   heard = Array.from({ length: 6 }, () => ({ g: [], at: 0, known: null }));
+  rung = Array.from({ length: 6 }, () => ({ at: -1e4, ns: [] }));      // les dernières notes sorties ensemble, un accord égrené compris
   hear(t, n) {
-    const h = this.heard[t], now = performance.now(); if (!h || !this.t[t]?.p[P.AMODE]) return; if (this.playing && this.steps[t][this.head[t]]?.time === 0 && this.steps[t][this.head[t]].notes.includes(n)) return;
+    const h = this.heard[t], now = performance.now(); if (h) { const s = this.rung[t]; if (now - s.at > 130) s.ns = [n]; else if (!s.ns.includes(n)) s.ns.push(n); s.at = now; this.emit("rung", t); }
+    if (!h || !this.t[t]?.p[P.AMODE]) return; if (this.playing && this.steps[t][this.head[t]]?.time === 0 && this.steps[t][this.head[t]].notes.includes(n)) return;
     const per = [24, 12, 6, 3, 8, 4, 48, 96, 192, 384][this.t[t].p[P.ARATE]] / 24 * 60000 / this.g[0]; if (now - h.at < 12 && h.g.length) { if (!h.g.at(-1).includes(n)) h.g.at(-1).push(n); } else { if (now - h.at > Math.max(1200, per * 4)) { h.g = []; h.known = null; } h.g.push([n]); if (h.g.length > 72) h.g.shift(); }
     h.at = now; this.emit("heard", { t, n });
   }
