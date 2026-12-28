@@ -212,8 +212,8 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     const label = (id) => id === P.SGATE ? "GATE" : d(id).label, val = (id, v) => show(d(id), v).join(" ").trim();
     // une famille à la fois : ses réglages en grand, et sur chaque onglet le nombre de courbes
     const base = [...Array.from({ length: 8 }, (_, k) => pe + k), 0, 39, P.GLIDE, P.SGATE, 1, 2, 3, 4, 9, 10, 11, 12, 33, 34, 35, 36, 122, 123, 124, 125], M = () => dev.motion[t]?.ev || [], grp = (id) => fam(id) === "ENV 2" ? "ENV" : [P.GLIDE, P.SGATE].includes(id) ? "PISTE" : fam(id);
-    const used = () => [...new Set(M().map((e) => e.id))].filter(ok), more = () => used().filter((i) => !base.includes(i)), every = () => [...base.filter(ok), ...more()], FAMS = [["SON", "Son"], ["PISTE", "Piste"], ["ENV", "Env"], ["LFO", "LFO"], ["FX", "FX"], ["INSERT", "Insert"]], mine = (g) => every().filter((i) => grp(i) === g);
-    if (mem.id === null || !ok(mem.id)) mem.id = base.find(ok); mem.fam = grp(mem.id);
+    const used = () => [...new Set(M().map((e) => e.id))].filter(ok), more = () => used().filter((i) => !base.includes(i)), every = () => [...base.filter(ok), ...more()], FAMS = [["ON", "En cours"], ["SON", "Son"], ["PISTE", "Piste"], ["ENV", "Env"], ["LFO", "LFO"], ["FX", "FX"], ["INSERT", "Insert"]], mine = (g) => every().filter((i) => g === "ON" ? used().includes(i) : grp(i) === g);      // ON : tout ce qui est automatisé
+    if (mem.id === null || !ok(mem.id)) mem.id = base.find(ok); if (mem.fam !== "ON" || !used().length) mem.fam = grp(mem.id);
     const list1 = (l) => l.map(label).join(", "), curves = (g) => mine(g).filter((i) => used().includes(i));
     const wipe = (ids, what) => { shut(); const l = M().filter((e) => ids.includes(e.id)); if (!l.length) return; for (const e of l) dev.motionSet(t, e.s, e.id, null); say(`${what} : ${ids.length > 1 ? "automations effacées, les potards reprennent" : "automation effacée, le potard reprend"} la main${ids.length > 1 ? "" : ` (${val(ids[0], dev.base(t, ids[0]))})`}.`); };
     // la bulle : ce que l'effacement va faire, sous la case touchée
@@ -225,7 +225,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
       b.onpointerup = b.onpointercancel = (ev) => { if (f?.id !== ev.pointerId) return; const g = f; f = null; b.style.transform = ""; b.classList.remove("del"); if (ev.type === "pointercancel" || !has()) return; if (g.d > 34) erase(); else if (g.was && g.m < 10) confirm(); };
       b.onclick = (ev) => { if (!ev.detail) chosen() && has() ? confirm() : choose(); }; return b;
     };
-    const F = FAMS.map(([g, n]) => { const b = btn(fams, `<b>${n}</b><em></em>`, null), erase = () => wipe(curves(g), n); return [g, grab(b, { has: () => curves(g).length > 0, chosen: () => mem.fam === g, erase, confirm: () => ask(b, `Tout effacer dans ${n}`, list1(curves(g)), erase), choose: () => { const l = mine(g); if (!l.length || mem.fam === g) return; shut(); mem.fam = g; if (!l.includes(mem.id)) mem.id = curves(g)[0] ?? l[0]; paint(); } })]; });
+    const F = FAMS.map(([g, n]) => { const b = btn(fams, `<b>${n}</b><em></em>`, null), erase = () => wipe(curves(g), n); return [g, grab(b, { has: () => curves(g).length > 0, chosen: () => mem.fam === g, erase, confirm: () => ask(b, g === "ON" ? "Effacer toutes les courbes" : `Tout effacer dans ${n}`, list1(curves(g)), erase), choose: () => { const l = mine(g); if (!l.length || mem.fam === g) return; shut(); mem.fam = g; if (!l.includes(mem.id)) mem.id = curves(g)[0] ?? l[0]; paint(); } })]; });
     area.addEventListener("pointerdown", (ev) => { if (pop && !ev.target.closest(".pop")) { shut(); if (ev.target.closest(".draw")) ev.stopPropagation(); } }, true); offs.push(shut);
     const cell = (id) => {
       const b = el("button", "", `<svg preserveAspectRatio="none" aria-hidden="true"></svg><b>${label(id)}</b>`), erase = () => wipe([id], label(id)); b.dataset.id = id;
@@ -242,6 +242,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     let list = "", np0 = Math.ceil(len() / 16);
     paint = () => {
       if (np0 !== Math.ceil(len() / 16)) { np0 = Math.ceil(len() / 16); return draw(); }
+      if (mem.fam === "ON") { const l = mine("ON"); if (!l.length) mem.fam = grp(mem.id); else if (!l.includes(mem.id)) mem.id = l[0]; }
       F.forEach(([g, b]) => { const l = mine(g), k = l.filter((i) => used().includes(i)).length; press(b, g === mem.fam); b.disabled = !l.length; b.classList.toggle("has", k > 0); b.lastChild.textContent = k || ""; });
       const l = mine(mem.fam), key = mem.fam + l.join(); if (key !== list) { list = key; chips.innerHTML = ""; chips.style.setProperty("--n", l.length > 10 ? Math.ceil(l.length / 2) : Math.max(4, l.length)); chips.append(...l.map(cell)); }
       const n = len(); for (const b of chips.children) {

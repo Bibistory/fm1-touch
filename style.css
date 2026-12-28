@@ -324,4 +324,4 @@ header .mi{flex:0 0 46px!important;margin:0!important;padding:0!important;min-he
 .dl.w2 .nm{font-size:16px;font-weight:600}#pg .dl.w2 .nm b{font:inherit;letter-spacing:0}
 @media(max-width:860px){.dl.w2 .nm{font-size:15px}}
 /* Auto : les familles en face de la piste 1, les réglages en face de la 2, le dessin en face des quatre autres */
-.pat.p3{--r:calc((100% - 20px)/6);grid-template-rows:var(--r) var(--r) minmax(0,1fr);gap:4px}.fams{grid-template-columns:repeat(6,minmax(0,1fr))}.fams button{touch-action:none;height:auto}.fams .del{background:#e5383b!important;color:#fff!important;z-index:5}.tl :disabled{opacity:.35}.tl span{white-space:normal}.draw.gum{box-shadow:0 0 0 2px #e5383b;border-radius:6px}
+.pat.p3{--r:calc((100% - 20px)/6);grid-template-rows:var(--r) var(--r) minmax(0,1fr);gap:4px}.fams{grid-template-columns:repeat(7,minmax(0,1fr))}.fams button{touch-action:none;height:auto}.fams .del{background:#e5383b!important;color:#fff!important;z-index:5}.tl :disabled{opacity:.35}.tl span{white-space:normal}.draw.gum{box-shadow:0 0 0 2px #e5383b;border-radius:6px}
