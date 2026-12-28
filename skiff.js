@@ -83,13 +83,14 @@ const up = (id) => (a, b) => [[id, b(id) + (127 - b(id)) * a]];
 const ins = (type, f) => (a) => [[P.IMIX, 127], ...f(a), [P.ITYPE, type]];
 export const FX = {
   filtre: { n: "Filtre", f: (a, b, en) => en.cut != null && engOf(en.id).cut != null ? [[E + en.cut, b(E + en.cut) * (1 - a)]] : ins(9, (a) => [[P.IA, 118 - a * 100], [P.IB, 60], [P.IC, 0]])(a) },
+  haut: { n: "Passe-haut", f: ins(9, (a) => [[P.IA, 20 + a * 80], [P.IB, 60], [P.IC, 127]]) },
   disto: { n: "Disto", f: up(P.DIST) }, echo: { n: "Écho", f: up(P.DLY) }, reverb: { n: "Reverb", f: up(P.REV) },
   crush: { n: "Bitcrush", f: ins(5, (a) => [[P.IA, 64 - a * 48], [P.IB, 110 - a * 85], [P.IC, 127]]) },
   stutter: { n: "Stutter", steps: ["1/8", "1/16", "1/32"], f: (a) => [[P.SLRATE, Math.min(2, Math.floor(a * 3))], [P.SLPAT, 7], [P.SLDEPTH, 127], [P.SLCR, 2]] },
   gate: { n: "Gate", f: (a) => [[P.SLRATE, 1], [P.SLPAT, 1], [P.SLDEPTH, 30 + a * 97], [P.SLCR, 1]] },
 };
 // Effets sur tout le mix : touche du clavier (demi-tons depuis fa3) tenue avec FX
-export const MASTER = [["Repeat 1/8", 0], ["Repeat 1/16", 2], ["Repeat 1/32", 4], ["Reverse", 6], ["Tape stop", 11], ["Freeze", 12], ["Flanger", 21], ["Vinyle", 23], ["Gate", 18], ["Dub", 19], ["Octave −", 16], ["Octave +", 14], ["Passe-bas", 7], ["Passe-haut", 9]];
+export const MASTER = [["1/8", 0, "r8"], ["1/16", 2, "r16"], ["1/32", 4, "r32"], ["Reverse", 6, "rvs"], ["Tape stop", 11, "tape"], ["Freeze", 12, "freeze"], ["Flanger", 21, "flang"], ["Vinyle", 23, "vinyl"], ["Gate", 18, "gate"], ["Dub", 19, "dub"], ["Octave −", 16, "od"], ["Octave +", 14, "ou"], ["LP", 7, "filtre"], ["HP", 9, "haut"]];
 
 // Outils du séquenceur : touche blanche tenue avec SEQ (ui_tools.c). lane : agit sur la voie choisie, batterie seulement
 export const WHITE = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23], BLACK = [1, 3, 5, 8, 10, 13, 15, 17];

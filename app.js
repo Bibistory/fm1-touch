@@ -2,6 +2,7 @@
 import { Device } from "./device.js";
 import { buildViz } from "./viz.js";
 import { COL, E, F, FAM, FX, G, MASTER, P, ZONES, engOf, icon, show, vis } from "./skiff.js";
+import { buildCombos, comboBar, st as cst } from "./combo.js";
 import { buildSave } from "./save.js";
 import { buildDeck, vizHead } from "./deck.js";
 import { buildHome } from "./home.js";
@@ -17,7 +18,7 @@ const quant = () => { const b = $("lq"), l = dev.launch; if (b.l === l) return; 
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, lock = null;
 let paint = new Map(), mixPaint = () => {}, offAll = () => {};
 const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-const APP = 38; let sav = null; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
+const APP = 39; let sav = null; let sayT; function say(m) { $("say").textContent = m; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => { $("say").hidden = true; }, 4200); }
 
 // --- branchement
 async function connect(isDemo) {
@@ -164,23 +165,25 @@ function spk() { if (!dev) return; [...$("sp").children].forEach((b, i) => { con
 $("tr").innerHTML = COL.map((c, i) => `<button style="--c:${c}" aria-label="Piste ${i + 1}"></button>`).join(""); [...$("tr").children].forEach((b, i) => { const f = () => { if (view === "seq") seqUI?.track(i); if (dev.sel !== i) dev.select(i).then(tabs).catch(() => {}); }; b.onpointerdown = f; b.onclick = (e) => { if (!e.detail) f(); }; });
 
 // --- Jeu. Un effet : tenir pour l'entendre, glisser pour doser, lâcher pour le rendre
-function hold(e, on, off) {
-  let id = null, lat = false; const stop = () => { id = null; lat = false; e.classList.remove("on"); e.style.setProperty("--v", 0); off(); };
-  e.addEventListener("pointerdown", (ev) => { if (id !== null) return; if (lat) return stop(); id = ev.pointerId; e.setPointerCapture(id); e.classList.add("on"); mv(ev); });
-  const mv = (ev) => { if (ev.pointerId !== id) return; const r = e.getBoundingClientRect(), v = cl((ev.clientX - r.left) / r.width, .06); e.style.setProperty("--v", v); on(v); };
+// rel : la dose part aux trois quarts, et suit le doigt à partir de là
+function hold(e, on, off, rel) {
+  let id = null, lat = false, x0 = 0; const stop = () => { id = null; lat = false; e.classList.remove("on"); e.style.setProperty("--v", 0); off(); };
+  e.addEventListener("pointerdown", (ev) => { if (id !== null) return; if (lat) return stop(); id = ev.pointerId; x0 = ev.clientX; e.setPointerCapture(id); e.classList.add("on"); mv(ev); });
+  const mv = (ev) => { if (ev.pointerId !== id) return; const r = e.getBoundingClientRect(), v = cl(rel ? .75 + (ev.clientX - x0) / r.width : (ev.clientX - r.left) / r.width, .06); e.style.setProperty("--v", v); on(v); };
   const up = (ev) => { if (ev.pointerId !== id) return; id = null; if (keep && ev.type === "pointerup") lat = true; else stop(); };
   e.addEventListener("pointermove", mv); e.addEventListener("pointerup", up); e.addEventListener("pointercancel", up); e.addEventListener("lostpointercapture", up); return () => { if (id !== null || lat) stop(); };
 }
 let dropped = null; const live = { dep: 100, shi: 0 };
 function buildJeu() {
-  offAll(); const J = $("jeu"), offs = []; J.innerHTML = ""; const tiles = [], Q = el("div", "cols"); J.append(Q);
-  dev.t.forEach((t, i) => {
+  offAll(); const J = $("jeu"), offs = []; J.innerHTML = ""; const tiles = [], W = el("div", "jl"), Q = el("div", "cols"); J.append(W); comboBar(W, { el, redo: buildJeu });
+  if (cst.tab) offs.push(buildCombos(W, J, { dev, el, hold, say, COL, redo: buildJeu })); else W.append(Q);
+  if (!cst.tab) dev.t.forEach((t, i) => {
     const c = el("div", "col"); c.style.setProperty("--c", COL[i]); const b = el("div", "t f mix", `<b>T${i + 1} <i>${dev.engines[t.eng]}</i></b><output></output><small></small>`); b.setAttribute("role", "button");
     const tap = () => dev.toggle(i).catch(() => {});
     drag(b, () => dev.t[i].p[0], (s, _, dy) => { dev.level(i, s + dy * 127); mixPaint(); }, { up: (m, x) => { if (!m && !x) tap(); } });
     keys(b, (x, y) => { dev.level(i, dev.t[i].p[0] + x + y); mixPaint(); }); b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tap(); } });
     c.append(b); tiles.push(b);
-    for (const n of engOf(t.eng).fx) { const f = el("div", "t fx", `<b>${FX[n].n}</b>`), lab = f.firstChild; offs.push(hold(f, (v) => { dev.fx(i, n, v); if (FX[n].steps) lab.textContent = FX[n].steps[Math.min(2, Math.floor(v * 3))]; }, () => { lab.textContent = FX[n].n; dev?.fxOff(i, n); })); c.append(f); }
+    for (const n of engOf(t.eng).fx) { const f = el("div", "t fx", `${ico(n)}<b>${FX[n].n}</b>`), lab = f.lastChild; offs.push(hold(f, (v) => { dev.fx(i, n, v); if (FX[n].steps) lab.textContent = FX[n].steps[Math.min(2, Math.floor(v * 3))]; }, () => { lab.textContent = FX[n].n; dev?.fxOff(i, n); })); c.append(f); }
     Q.append(c);
   });
   // FX live : tout ce que donne le bouton FX du FM-1, tenu avec une touche ou un potard
@@ -197,7 +200,7 @@ function buildJeu() {
   // un doigt posé joue l'effet ; en glissant, il passe d'un bouton à l'autre
   const K = el("div", "keys"), at = new Map(), lat = new Set(); M.append(K);
   const set = (b, o) => { const k = +b.dataset.k; b.classList.toggle("on", o); mk.delete(k); if (o) mk.add(k); pi(); go(); };
-  for (const [n, k] of MASTER) { const b = el("button", "", n); b.dataset.k = k; b.onkeydown = (e) => { if (e.key === " " && !e.repeat) set(b, true); }; b.onkeyup = b.onblur = (e) => { if (e.type === "blur" ? mk.has(k) && !lat.has(b) && ![...at.values()].includes(b) : e.key === " ") set(b, false); }; K.append(b); }
+  for (const [n, k, i] of MASTER) { const b = el("button", "", ib(i, n)); b.dataset.k = k; if (i[0] === "r" && k < 5) b.setAttribute("aria-label", "Repeat " + n); if (k === 7 || k === 9) b.setAttribute("aria-label", k === 7 ? "Passe-bas" : "Passe-haut"); b.onkeydown = (e) => { if (e.key === " " && !e.repeat) set(b, true); }; b.onkeyup = b.onblur = (e) => { if (e.type === "blur" ? mk.has(k) && !lat.has(b) && ![...at.values()].includes(b) : e.key === " ") set(b, false); }; K.append(b); }
   K.onpointerdown = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; if (lat.delete(b)) return set(b, false); if (b.classList.contains("on")) return; K.setPointerCapture(e.pointerId); at.set(e.pointerId, b); set(b, true); };
   K.onpointermove = (e) => { const o = at.get(e.pointerId); if (!o) return; const b = document.elementFromPoint(e.clientX, e.clientY)?.closest("#ma [data-k]"); if (!b || b === o || b.classList.contains("on")) return; at.set(e.pointerId, b); o.classList.remove("on"); mk.delete(+o.dataset.k); set(b, true); };
   K.onpointerup = K.onpointercancel = K.onlostpointercapture = (e) => { const b = at.get(e.pointerId); if (!b) return; at.delete(e.pointerId); if (keep && e.type === "pointerup") lat.add(b); else set(b, false); };
@@ -205,7 +208,7 @@ function buildJeu() {
   const D = el("button", ""); D.id = "drop"; K.append(D);
   D.onclick = async () => { dev.soloEnd(); const l = dropped || dev.mute.map((m, i) => m !== !!dev.staged[i] ? -1 : i).filter((i) => i >= 0); if (dropped) dropped = null; else if (l.length) dropped = l; for (const i of l) await dev.toggle(i).catch(() => {}); mixPaint(); };
   if (!dev.panel) M.querySelectorAll(".t,[data-k]").forEach((e) => { e.style.opacity = .3; e.style.pointerEvents = "none"; });
-  mixPaint = () => { tiles.forEach((b, i) => { const l = dev.t[i].p[0], o = b.children[1], [v, u] = show(dev.dsc(P.LEVEL), l); b.style.setProperty("--v", l / 127); b.classList.toggle("off", dev.mute[i]); b.classList.toggle("wait", !!dev.staged[i]); o.textContent = v; if (u) o.append(el("small", "", u)); b.children[2].textContent = dev.staged[i] ? (dev.mute[i] ? "Relance…" : "Coupe…") : dev.mute[i] ? "Muet" : ""; b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "active"}`); }); D.textContent = dropped ? "Tout relancer" : "Tout couper"; quant(); };
+  mixPaint = () => { tiles.forEach((b, i) => { const l = dev.t[i].p[0], o = b.children[1], [v, u] = show(dev.dsc(P.LEVEL), l); b.style.setProperty("--v", l / 127); b.classList.toggle("off", dev.mute[i]); b.classList.toggle("wait", !!dev.staged[i]); o.textContent = v; if (u) o.append(el("small", "", u)); b.children[2].textContent = dev.staged[i] ? (dev.mute[i] ? "Relance…" : "Coupe…") : dev.mute[i] ? "Muet" : ""; b.setAttribute("aria-label", `Piste ${i + 1}, ${dev.mute[i] ? "muette" : "active"}`); }); D.innerHTML = dropped ? ib("on", "Relancer") : ib("off", "Couper"); D.setAttribute("aria-label", dropped ? "Tout relancer" : "Tout couper"); quant(); };
   offAll = () => offs.forEach((f) => f()); mixPaint();
 }
 // --- Mix : par piste, volume, pan, reverb, muet, solo
@@ -329,7 +332,7 @@ function mode(v) {
 }
 $("m1").onclick = () => view === "jeu" ? leave() : mode("jeu"); $("m2").onclick = () => mode("seq"); $("m4").onclick = () => mode("arp"); $("m3").onclick = () => mode("mix"); $("go").onclick = () => { full(); connect(false); }; $("dm").onclick = () => connect(true);
 $("vw").onclick = () => { if (DECK(fam())) { const t = cur().t; flats[t] = !flats[t]; try { localStorage.flats = JSON.stringify(flats); } catch { /* pas de mémoire */ } } page(); };
-KEEP.setAttribute("aria-pressed", false); KEEP.onclick = () => { keep = !keep; KEEP.setAttribute("aria-pressed", keep); if (!keep && view === "jeu") offAll(); };
+KEEP.innerHTML = ib("lock", "Garder"); KEEP.setAttribute("aria-label", "Garder l'effet"); KEEP.setAttribute("aria-pressed", false); KEEP.onclick = () => { keep = !keep; KEEP.setAttribute("aria-pressed", keep); if (!keep && view === "jeu") offAll(); };
 $("lq").onclick = () => { const l = (dev.launch + 1) % 4; say(`Couper ou relancer une piste : ${WHEN[l]}.`); dev.setLaunch(l).catch(() => {}); }; $("play").onclick = () => dev.transport(dev.playing ? 2 : 1).catch(() => {});
 const full = () => { if (!document.fullscreenElement && matchMedia("(pointer:coarse)").matches) document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); };
 $("fs").onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); };
