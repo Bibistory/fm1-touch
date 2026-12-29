@@ -19,7 +19,7 @@ function accueil(msg = "") {
   if (r) {
     if (r.fiche.niveau === "?" && r.info.np) bouton(A, "Ouvrir en lecture seule", ouvrir); else if (r.fiche.niveau !== "D" && r.fiche.niveau !== "?") bouton(A, "Ouvrir les réglages", ouvrir);
     if (r.fiche.id === "muet") bouton(A, "C'est OberVave", async () => { const o = await demanderObervave(r); if (o) { r = o; accueil(); } else dit("OberVave ne répond pas."); });
-    if (r.fiche.app) { const a = el("a", "", "App Skiff"); a.href = r.fiche.app; A.append(a); }
+    if (r.fiche.app && !globalThis.FM1_ESSAI) { const a = el("a", "", "App Skiff"); a.href = r.fiche.app; A.append(a); }
     bouton(A, "Copier le rapport", async (e) => { const t = rapport(r); try { await navigator.clipboard.writeText(t); e.target.textContent = "Copié"; } catch { dit(t); } }); bouton(A, "Changer", () => { quitter(); accueil(); });
   } else { if (!globalThis.FM1_ESSAI) bouton(A, "Connecter le FM-1", connecter); FAUX.forEach(([id, n], i) => bouton(E, n, () => essayer(id), COL[i])); }
 }
@@ -34,7 +34,7 @@ async function chercher() { if (occupe) return; occupe = true; const a = access;
 async function ouvrir() {
   $("#act").replaceChildren(); try { const n = Modele.pour(r); await n.charger(avance); m = n; } catch (e) { r.lien.close(); r = null; return accueil(`La lecture s'est arrêtée : ${e.message}`); }
   m.on = { peindre, potard, pistes: peindrePistes, pages: () => batir(cur && [cur[0], cur[1]]), perdu: () => { r.access?.stop?.(); const f = r.access?.faux; r = m = null; if (f) access = null; accueil("Le FM-1 ne répond plus."); if (!f) setTimeout(chercher, 1500); } };
-  acc.hidden = true; app.hidden = false; $("#play").hidden = !r.access?.sonore; $("#qui").textContent = r.fiche.nom; app.classList.toggle("solo", !!r.fiche.solo); cur = null; batir();
+  acc.hidden = true; app.hidden = false; $("#play").hidden = !r.access?.sonore; $("#play").setAttribute("aria-pressed", false); $("#qui").textContent = r.fiche.nom; app.classList.toggle("solo", !!r.fiche.solo); cur = null; batir();
 }
 
 // --- l'écran
