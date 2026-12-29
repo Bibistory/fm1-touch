@@ -20,8 +20,8 @@ const LW = [(p) => Math.sin(p * 2 * Math.PI), (p) => { const x = (p % 1) * 4; re
 const svg = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path/></svg>', wave = (w) => { let s = ""; for (let i = 0; i <= 60; i++) s += `${i ? "L" : "M"}${(i / .6).toFixed(1)} ${(50 - LW[w](Math.min(i / 60, .9999)) * 40).toFixed(1)}`; return s; };
 const FW = ["M0 85L50 15L100 85", "M0 15L100 85V15", "M0 85L100 15V85", "M0 85V15H50V85H100V15", "M0 50C18 0 32 0 50 50S82 100 100 50", "M0 60H20V20H40V80H60V35H80V65H100"];
 const HINT = { 23: "le niveau de chaque sample" };
-// Engine : les pages vont deux par deux, l'une au-dessus de l'autre. Celle que tient le FM-1 est vive ; l'autre se règle au doigt sans l'ouvrir
-const DUO = [[15, 16], [19, 21], [29, 30]], GDUO = [["to", "al"], ["en"], ["ke"], ["pi"], ["lf"]];
+// Engine, Env, LFO, Scale : les pages vont deux par deux, l'une au-dessus de l'autre. Celle que tient le FM-1 est vive ; l'autre se règle au doigt sans l'ouvrir
+const DUO = [[0, 1], [2, 3], [12, 13], [15, 16], [19, 21], [29, 30]], GDUO = [["to", "al"], ["en"], ["ke"], ["pi"], ["lf"]];
 function mates(pages, q, w) {
   if (q.n === 20) return (w < 2 ? [0, 1] : [2, 3]).map((i) => ({ q, w: i })); const g = GDUO.find((l) => l.includes(q.g)), n = DUO.find((l) => l.includes(q.n));
   const l = g ? pages.filter((p) => g.includes(p.g)) : n ? pages.filter((p) => n.includes(p.n)) : [q]; return l.map((p) => ({ q: p }));
@@ -31,7 +31,7 @@ export let vizHead = () => {};
 export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
   const { level, pick, times, wheel, long, norm } = kit, set = (x, v) => { dev.set(x, v); paint.get(x)?.(); }, tie = (x, f) => { const o = paint.get(x); paint.set(x, () => { o?.(); f(); }); f(); };
   const txt = (x) => show(dev.dsc(x), dev.val(x)).join(" ").trim(), v = (x) => dev.val(x), t = dev.sel, q = cur, ids = idsOf(q, dev), offs = [];
-  const D = el("div", "deck"), L = el("div", "tabs"), R = el("div", "stage"), A = el("section", "side"), win = q.w ? dev.wins.get(q) || 0 : 0, halves = pages[0].n === 15 ? mates(pages, q, win) : [{ q }], duo = halves.length > 1, Q = duo ? el("div", "pair") : null, sig = {}; const zs = halves.map((h) => { const z = el("section", "four"); z.setAttribute("aria-label", `Page ${h.q.t} du FM-1`); z.classList.toggle("act", h.q === q && (h.w ?? win) === win); return z; }), Z = zs.find((z) => z.classList.contains("act")) || zs[0];
+  const D = el("div", "deck"), L = el("div", "tabs"), R = el("div", "stage"), A = el("section", "side"), win = q.w ? dev.wins.get(q) || 0 : 0, halves = mates(pages, q, win), duo = halves.length > 1, Q = duo ? el("div", "pair") : null, sig = {}; const zs = halves.map((h) => { const z = el("section", "four"); z.setAttribute("aria-label", `Page ${h.q.t} du FM-1`); z.classList.toggle("act", h.q === q && (h.w ?? win) === win); return z; }), Z = zs.find((z) => z.classList.contains("act")) || zs[0];
   D.append(L, R); R.append(A, Q ?? Z); Q?.append(...zs); root.append(D); vizHead = () => {};
   const fm6 = pages.some((p) => p.fm), edit = pages[0].n === 15, scl = pages[0].t === "Gamme", fx = pages[0].t === "Mix"; 
   const marks = (x, d) => SENDS.includes(x) ? [["", 32], ["", 64], ["", 95]] : x === P.STRUM ? [20, 40, 80].map((n) => [String(n), n]) : d.split || d.fmt === F.INT ? []
@@ -63,9 +63,9 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
       if (d.names.length) { if (duo && d.names.length > 4) return long(Z, x, 6, R); const e = pick(Z, x, 1); if (duo && d.names.length > 2) e.style.setProperty("--n", 2); if (d.names.length === 6) shapes(e, FW, d.names); return e; } return level(Z, x, d.marks);
     }
     if (fm6 && x === E) return long(Z, x, 8, R, { names: ["PATCH", ...Array.from({ length: 32 }, (_, i) => String(i + 1))], dress: (o) => o.querySelectorAll("button").forEach((b, i) => { b.classList.add("ap"); if (i) b.innerHTML = `<span>${i}</span>${algPic(i - 1, { mini: 1 })}`; }) });
-    if (x === 10) { const e = pick(Z, x, 1, WN); shapes(e, [0, 1, 2, 3].map((w) => wave(w)).concat("M0 60H20V20H40V80H60V35H80V65H100"), WN); return e; }
+    if (x === 10 && duo) return long(Z, x, 5, R, { names: WN }); if (x === 10) { const e = pick(Z, x, 1, WN); shapes(e, [0, 1, 2, 3].map((w) => wave(w)).concat("M0 60H20V20H40V80H60V35H80V65H100"), WN); return e; }
     // une demi-hauteur : au-delà de quatre mots, la liste défile
-    if (duo && !d.names.length && d.fmt === F.ENUM) return level(Z, x, []); if (duo && d.names.length > 4) return long(Z, x, 5, R); if (duo && d.names.length) { const e = pick(Z, x, 1); e.style.setProperty("--n", d.names.length > 2 ? 2 : 1); return e; }
+    if (duo && !d.names.length && d.fmt === F.ENUM) return level(Z, x, []); if (duo && d.names.length > (scl ? 2 : 4)) return long(Z, x, 5, R); if (duo && d.names.length) { const e = pick(Z, x, 1); e.style.setProperty("--n", d.names.length > 2 ? 2 : 1); return e; }
     if (x === 117) return times(Z, x, LS, 3); if (x === G + 4) return times(Z, x, DTIME, 3); if (x === P.SLRATE) return times(Z, x, SLDIV, 3);
     if (x === 11) return level(Z, x, [["0°", 0], ["90°", 32], ["180°", 64], ["270°", 96]]); if (x === 25) return long(Z, x, 4, R, { names: NOTE });
     if (x === P.ITYPE || x === 26 || x === 81 || x === 82 || x === P.SLPAT) return long(Z, x, 5, R);
@@ -112,14 +112,18 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
   else if (q.n !== 23) buildWave(A, dev, el, false);
 
   function envelope() {
-    const goes = el("p", "goes"), cv = el("canvas"); A.append(goes, cv); const x = cv.getContext("2d"); let raf = 0;
-    const two = q.t === "Env 2", say1 = () => { const p = dev.t[t].p, l = [...new Set(two ? freeRoutes(p, 9) : ["Volume", ...EDEST.filter(([, i]) => p[i]).map(([n]) => n), ...freeRoutes(p, 2)])]; goes.innerHTML = l.length ? `Bouge <b>${l.join(", ")}</b>` : "Non reliée. Se branche dans LFO, page MOD."; };
+    // les deux enveloppes, chacune en face de ses potards ; celle que tient le FM-1 est en couleurs
+    A.classList.add("envs"); for (const h of halves) env1(h.q);
+  }
+  function env1(e) {
+    const mine = e === q, C = mine ? K : ["#5d605c", "#7a7d78", "#94978f", "#6b6e69"], ids = e.ids, X = el("div", mine ? "act" : ""), goes = el("p", "goes"), cv = el("canvas"); X.append(goes, cv); A.append(X); const x = cv.getContext("2d"); let raf = 0;
+    const two = e.t === "Env 2", say1 = () => { const p = dev.t[t].p, l = [...new Set(two ? freeRoutes(p, 9) : ["Volume", ...EDEST.filter(([, i]) => p[i]).map(([n]) => n), ...freeRoutes(p, 2)])]; goes.innerHTML = l.length ? `Bouge <b>${l.join(", ")}</b>` : "Non reliée : voir LFO, MOD"; };
     // un temps par potard, dans sa couleur ; SUSTAIN est la hauteur du palier
     const draw = () => {
       raf = 0; const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1, W = r.width, H = r.height; if (W < 20) return; cv.width = W * d; cv.height = H * d; x.setTransform(d, 0, 0, d, 0, 0);
       const [a, dc, s, rl] = ids.map(norm), b = H - 1, top = 4, y = b - s * (b - top), X1 = 4 + a * W * .26, X2 = X1 + 4 + dc * W * .26, X3 = W * .74, X4 = X3 + 4 + rl * (W * .26 - 4), end = Math.max(X2, X3);
       const part = (c, f) => { x.beginPath(); f(); x.fillStyle = c; x.fill(); }, cv1 = (x0, y0, x1, y1) => { x.quadraticCurveTo(x0 + (x1 - x0) * .25, y1, x1, y1); };
-      part(K[0], () => { x.moveTo(0, b); x.lineTo(X1, top); x.lineTo(X1, b); }); part(K[1], () => { x.moveTo(X1, b); x.lineTo(X1, top); cv1(X1, top, X2, y); x.lineTo(X2, b); }); part(K[2], () => { x.rect(X2, y, end - X2, b - y); }); part(K[3], () => { x.moveTo(end, b); x.lineTo(end, y); cv1(end, y, Math.max(X4, end + 4), b); });
+      part(C[0], () => { x.moveTo(0, b); x.lineTo(X1, top); x.lineTo(X1, b); }); part(C[1], () => { x.moveTo(X1, b); x.lineTo(X1, top); cv1(X1, top, X2, y); x.lineTo(X2, b); }); part(C[2], () => { x.rect(X2, y, end - X2, b - y); }); part(C[3], () => { x.moveTo(end, b); x.lineTo(end, y); cv1(end, y, Math.max(X4, end + 4), b); });
     }; const f = () => { raf ||= requestAnimationFrame(draw); }; ids.forEach((i) => tie(i, f)); new ResizeObserver(f).observe(cv);
     [...EDEST.map(([, i]) => i), ...[49, 52, 55, 58].flatMap((i) => [i, i + 1, i + 2])].forEach((i) => tie(i, say1));
   }
@@ -138,7 +142,7 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
     for (const [n, x] of LDEST) {
       const d = dev.dsc(x), k = t + ":" + x, h = bar(n[0] + n.slice(1).toLowerCase(), { zero: -d.min / (d.max - d.min), get: () => norm(x), set: (s) => { const z = Math.round(d.min + cl(s) * (d.max - d.min)); set(x, Math.abs(z) < 2 ? 0 : z); }, text: () => v(x) ? show(d, v(x)) : ["Off"], tap: () => { const o = v(x); if (o) amt[k] = o; set(x, o ? 0 : amt[k] || 32); } }); B.append(h.e); tie(x, h.sh);
     }
-    if (q.t === "LFO") { tie(117, () => T[0].classList.toggle("out", !!v(117))); tie(118, () => T[2].classList.toggle("out", !!v(118))); }      // RATE et PHASE ne servent plus
+    { const T = zs[0].children; tie(117, () => T[0].classList.toggle("out", !!v(117))); tie(118, () => T[2].classList.toggle("out", !!v(118))); }      // RATE et PHASE ne servent plus
   }
   function routes() {
     A.classList.add("routes"); ROUTES.forEach((_, r) => { const b = el("button"); b.setAttribute("aria-pressed", dev.route === r); b.onclick = () => dev.pickTo("route", r).catch(() => {}); A.append(b); const x = rt(r)[2], f = () => { const [s, d] = rt(r), on = v(x) && s !== "OFF" && d !== "OFF"; b.innerHTML = `<span>${s === "OFF" && d === "OFF" ? `${r + 1} libre` : `${s} → ${d}`}</span><b>${on ? txt(x) : ""}</b>`; b.classList.toggle("dim", !on); }; for (const y of ROUTES[r].length > 1 ? [x] : [x - 2, x - 1, x]) tie(y, f); });
