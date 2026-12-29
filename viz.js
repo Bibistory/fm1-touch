@@ -5,7 +5,7 @@ import { BEATS, SCALE, SL_PAT, chordName, chordOf, explain, nameOf } from "./dec
 import { COL, G, P, isDrum, laneOf, show } from "./skiff.js";
 import { CUTOFF_HZ } from "./tables.js";
 // la version 2 (v2/) a sa police et son fond
-const FACE = globalThis.FM1_FACE || '"Barlow Condensed"', WIDE = globalThis.FM1_FACE ? "semi-condensed " : "", GROUND = globalThis.FM1_GROUND || "#1c1c1c";
+const V2 = !!globalThis.FM1_FACE, FACE = globalThis.FM1_FACE || '"Barlow Condensed"', WIDE = globalThis.FM1_FACE ? "semi-condensed " : "", GROUND = globalThis.FM1_GROUND || "#1c1c1c";
 const K = ["#a97cff", "#ff5fae", "#ffd21f", "#ff7a1a"], INK = "#f6f4ec", DIM = "#a3aaa4", LINE = "#ffffff38", DMODE = G + 27;
 const TAP = [24, 12, 6, 3, 8, 4, 48, 96, 192, 384, 18, 9, 36];       // DTIME, en sixièmes de double croche (ui_pgraph.c DLY_6TH)
 
@@ -32,6 +32,13 @@ export function buildViz(dev, { el, pick }, kind) {
     x.globalAlpha = .3 + .7 * v(6) / 127; for (const [a, y] of e) box(a, y, bw, base - y, kc); x.globalAlpha = 1;
     if (e.length) { line(e.map(([a, y]) => [a + bw / 2, y]), 3, kf, [6, 5]); box(e[0][0] - 2, e[0][1] - 3, bw + 4, 6, km); }
     const a = L + bw / 2, b = Math.min(W - 10, X(tap) + bw / 2); line([[a, 60], [a, 54], [b, 54], [b, 60]], 3, kt); text(txt(4), b + 7 > W - 40 ? b - 7 : b + 7, 60, kt, b + 7 > W - 40 ? "right" : "left");
+  };
+  // version 2, page Mix de FX : un coup, et ce que chaque potard lui ajoute, dans sa couleur
+  const chain = () => {
+    const [d, c, e, r] = [P.DIST, P.CHOR, P.DLY, P.REV].map((i) => Math.sqrt(pv(i) / 127)), tap = TAP[v(4)] || 12, win = Math.max(96, tap * 4), L = 14, w = W - 28, base = H - 8, h = base - 14, bw = 15, X = (s) => L + s * w / win;
+    x.fillStyle = K[3]; x.globalAlpha = .6; for (let i = 0; i <= w && r; i++) { const a = r * h * .8 * Math.exp(-i / w * (4.5 - v(8) * 3 / 127)); x.fillRect(L + i, base - a, 1.3, a); } x.globalAlpha = 1;
+    if (e) for (let i = 1, a = e * h * .85; X(i * tap) + bw <= W - 6 && a > 2 && i < 40; i++, a *= v(5) * 230 / 32768) box(X(i * tap), base - a, bw, a, K[2]);
+    if (c) box(L + bw + 3, base - h * .9 * c, bw * .6, h * .9 * c, K[1]); box(L, base - h, bw, h, INK); if (d) box(L, base - h, bw, h * d, K[0]); box(L, base, w, 1, LINE);
   };
   // les premières réflexions, puis la queue : SIZE sa longueur, DAMP ce qu'il lui enlève en haut, SPRING son ressort
   const reverb = ([kt, ks, kd], am) => {
@@ -88,12 +95,12 @@ export function buildViz(dev, { el, pick }, kind) {
   };
   // en haut les 16 temps du motif, dessous le son qu'il découpe ; STUT rejoue le dernier morceau ouvert
   const slicer = () => {
-    const mo = pv(P.SLCR), pat = SL_PAT[pv(P.SLPAT) - 1] || 0, dep = pv(P.SLDEPTH) / 127, r = pt(P.SLRATE), st = BEATS[r] || (r === "32T" ? 1 / 12 : .5), b = beat(), now = mo && b !== null ? Math.floor(b / st + 1e-6) % 16 : -1, L = 14, c = (W - 28) / 16, y1 = H * .42, h = y1 - 38;
+    const mo = pv(P.SLCR), pat = SL_PAT[pv(P.SLPAT) - 1] || 0, dep = pv(P.SLDEPTH) / 127, r = pt(P.SLRATE), st = BEATS[r] || (r === "32T" ? 1 / 12 : .5), b = beat(), now = mo && b !== null ? Math.floor(b / st + 1e-6) % 16 : -1, L = 14, c = (W - 28) / 16, y1 = V2 ? H - 14 : H * .42, h = y1 - 38;
     text(mo ? pt(P.SLCR) : "coupé", L, 24, mo ? K[0] : DIM); text(r, W - 14, 24, mo ? K[2] : DIM, "right"); let src = 0;
     const mid = (y1 + 14 + H - 8) / 2, a = (H - 8 - y1 - 14) / 2, wav = (k, u) => Math.exp(-2.2 * ((k % 4 + u) / 4)) * (.75 + .25 * Math.sin(k * 2.1)) * (.35 + .65 * Math.abs(Math.sin((k + u) * 9)));
     for (let k = 0; k < 16; k++) {
       const on = pat >> k & 1, X = L + k * c; if (on) src = k; const cc = !mo ? DIM : k === now ? INK : K[1], v0 = mo === 2 ? 1 : 1 - dep; x.globalAlpha = on ? 1 : .35; if (on || mo !== 2) box(X, y1 - (on ? h : Math.max(3, h * v0)), c - 3, on ? h : Math.max(3, h * v0), cc); else { x.globalAlpha = .3 + .5 * dep; for (let y = y1 - h; y < y1; y += 5) box(X, y, c - 3, 2, K[3]); } x.globalAlpha = 1;
-      if (k === now) box(X, y1 + 4, c - 3, 4, K[3]);
+      if (k === now) box(X, y1 + 4, c - 3, 4, K[3]); if (V2) continue;      // l'app ne reçoit pas le son : pas d'onde inventée
       for (let i = 0; i < c - 1; i += 2) { const u = i / c, live = wav(k, u), o = !mo || on ? live : mo === 1 ? live * (1 - dep) : live * (1 - dep) + wav(src, u) * dep; if (mo && !on) box(X + i, mid - live * a, 1.2, live * a * 2, "#ffffff22"); box(X + i, mid - Math.max(.01, o) * a, 1.2, Math.max(.02, o * 2) * a, !mo ? DIM : on ? INK : K[3]); }
     }
   };
@@ -139,11 +146,11 @@ export function buildViz(dev, { el, pick }, kind) {
     text(ns.map((q) => NN[q % 12] + (Math.floor(q / 12) - 1)).join(" · "), 14, 46 + h + 28, INK); text(pt(136), 14, 46 + h + 54, K[1]); if (pv(136) !== 2) text(`selon ${pt(137)}`, W - 14, 46 + h + 54, K[2], "right");
   };
   let load = ""; const live = () => kind === "scl" ? performance.now() - dev.rung[dev.sel].at < 300 : fx && (page === 5 && pv(P.ITYPE) > 5 && pv(P.ITYPE) < 9 || dev.playing && (page === 6 || page === 7));
-  const PG = kind === "scl" ? [scale, chord, follow] : fx ? [() => delay([K[1], K[2], K[3], K[0]], v(7) ? Math.sqrt(pv(P.DLY) / 127) : 0), () => delay([K[1], K[2], K[3], K[0]], v(7) ? Math.sqrt(pv(P.DLY) / 127) : 0), () => reverb([K[1], K[2], K[3]], Math.sqrt(pv(P.REV) / 127)), drive, insert, slicer, duck] : [() => delay(K, v(7) / 127), () => reverb(K, 1), chorus, global];
+  const PG = kind === "scl" ? [scale, chord, follow] : fx ? [V2 ? chain : () => delay([K[1], K[2], K[3], K[0]], v(7) ? Math.sqrt(pv(P.DLY) / 127) : 0), () => delay([K[1], K[2], K[3], K[0]], v(7) ? Math.sqrt(pv(P.DLY) / 127) : 0), () => reverb([K[1], K[2], K[3]], Math.sqrt(pv(P.REV) / 127)), drive, insert, slicer, duck] : [() => delay(K, v(7) / 127), () => reverb(K, 1), chorus, global];
   const show1 = () => {
     raf = 0; if (!Z.isConnected) return; const d = devicePixelRatio || 1, r = cv.getBoundingClientRect(), w = Math.floor(r.width), h = Math.floor(r.height); if (w < 40 || h < 40) return; if (w !== W || h !== H) { W = w; H = h; cv.width = w * d; cv.height = h * d; }
     x = cv.getContext("2d"); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); x.lineJoin = x.lineCap = "round"; x.font = `600 ${WIDE}${!kind && page === 4 ? 40 : 17}px ${FACE},sans-serif`; PG[page - 1](); if (live()) raf = requestAnimationFrame(show1);
   };
   const f = () => { raf ||= requestAnimationFrame(show1); }; new ResizeObserver(f).observe(Z);
-  return { el: Z, f, to: (i) => { page = i; Z.dataset.page = i; M.hidden = kind === "scl" || i !== 1 && !(fx && i === 2); f(); } };
+  return { el: Z, f, to: (i) => { page = i; Z.dataset.page = i; M.hidden = kind === "scl" || V2 && fx && i === 1 || i !== 1 && !(fx && i === 2); f(); } };
 }

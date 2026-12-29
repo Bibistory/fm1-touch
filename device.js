@@ -565,6 +565,9 @@ export class Device extends EventTarget {
     if (ty !== 84) return;
     const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
     const k = s & 0x7FFFFFF, kn = k & ~(this.lk || 0); this.lk = k; if (kn && !b && !fx && !this.nav && this.kind() === "glane") this.gridKeys(kn); if (kn && !b && !fx) { this.ktime = performance.now(); this.struck(); clearTimeout(this.kl); this.kl = setTimeout(() => { if (this.kind() === "lane" && this.loc.page.n === 21 && this.ktime > 0 && !this.nav) this.laneAbs(); }, 150); }
+    // FX tenu sur le FM-1 (sa couche d'effets) : l'écran Punch FX le temps qu'il est tenu, et les touches enfoncées
+    const fxb = 1 << PANEL_BTN[B.FX]; if (dn & fxb && b === fxb && !fx && !this.nav) { clearTimeout(this.fxt); this.fxt = setTimeout(() => { if (!this.nav && !this.mrun && !this.gone) { this.fxh = true; this.emit("fxhold", { on: true, keys: this.lk }); } }, 290); }
+    if (!(b & fxb)) { clearTimeout(this.fxt); if (this.fxh) { this.fxh = false; this.emit("fxhold", { on: false, keys: 0 }); } } else if (this.fxh && !fx) this.emit("fxhold", { on: true, keys: k });
     // les outils de SEQ tenu, joués sur le FM-1 : l'écran les suit aussi
     const eu = this.eu, seq = b >> PANEL_BTN[B.SEQ] & 1, wk = WHITE.findIndex((n) => kn >> n & 1), bk = BLACK.findIndex((n) => kn >> n & 1);
     if (eu && dn & (1 << PANEL_BTN[B.OCTUP] | 1 << PANEL_BTN[B.OCTDN])) { this.dt = now; return this.euEnd(); }

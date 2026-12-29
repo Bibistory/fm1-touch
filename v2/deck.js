@@ -68,7 +68,8 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
     else { const n = () => SENDS.filter((x) => v(x)).length, f = head(n, (o) => o ? `${o} effet${o > 1 ? "s" : ""} en marche` : "Aucun effet", () => { const o = SENDS.map(v); if (o.some(Boolean)) { dry[t] = o; SENDS.forEach((x) => set(x, 0)); } else if (dry[t]) SENDS.forEach((x, i) => set(x, dry[t][i])); else say("Rien à remettre : monte d'abord un effet."); }); SENDS.forEach((x) => tie(x, f)); }
     const vz = buildViz(dev, { el, pick: (p, x, n) => pick(p, x, n, undefined, "all") }, scl ? "scl" : "fx"); A.append(vz.el);
     if (q.t === "Insert") { const g = bar("Mix de l'insert", { get: () => v(P.IMIX) / 127, set: (n) => set(P.IMIX, Math.round(cl(n) * 127)), text: () => [Math.round(v(P.IMIX) / 1.27), "%"] }); A.append(g.e); tie(P.IMIX, g.sh); }
-    if (q.t === "Delay" || q.t === "Reverb") A.append(el("p", "", "Commun aux six pistes, sauf l'envoi"));
+    if (q.t === "Delay" || q.t === "Reverb") A.append(el("p", "", "Violet : cette piste. Le reste : tout le morceau."));
+    const say1 = { Mix: "Un coup, et ce que chaque effet lui ajoute.", Slicer: "Coupe le son en rythme, sur 16 pas.", Duck: "Baisse cette piste à chaque coup d'une autre." }[q.t]; if (say1 && fx) A.append(el("p", "", say1));
     for (const x of scl ? [P.VOICE, P.AMODE] : [DMODE, G + 7]) if (dev.dsc(x) && !paint.has(x)) paint.set(x, () => {}); paint.forEach((f, x) => paint.set(x, () => { f(); vz.f(); })); vizHead = vz.f; vz.to(pages.indexOf(q) + 1);
   } else if (q.env) envelope(); else if (q.t === "LFO" || q.t === "LFO 2") scope(); else if (q.n === 4) routes();
   else if (fm6 && q.n < 19) { const g = q.g || null, f = buildFm(A, { dev, el, drag, paint, g, active: () => q, open: (n, same) => { const p = pages.find((y) => y.t === n); if (!same || p !== q) open(p); } }); D.classList.add("fm"); offs.push(f); }

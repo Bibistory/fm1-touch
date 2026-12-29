@@ -60,7 +60,7 @@ function listen() {
   sav = buildSave($("m5"), $("sav"), { dev, el, say, idle: () => { if (view === "jeu") offAll(); return part?.end(); }, other: { name: `Version ${APP}`, go: () => { location.href = "../#" + (demo ? "demo" : "go"); } } });
   for (const n of ["proj", "sound", "play", "reload"]) on(n, () => sav.sync()); on("save", () => { if (view !== "jeu") sav.open(); }); on("hist", undos); on("rec", recs); on("sound", () => sndSync());
   on("page", () => { if (view === "son") page(); }); on("fm", () => { if (view === "son" && fam() === "EDIT") paint.forEach((f) => f()); }); on("op", () => { if (view === "son" && fam() === "EDIT" && cur().fm) page(); });
-  on("reload", () => { build(); tabs(); }); sndSync = buildSound($("snd"), { dev, el, say, S: snd, host: () => view === "son" ? $("pg") : $(view) }); on("goto", follow);
+  on("reload", () => { build(); tabs(); }); sndSync = buildSound($("snd"), { dev, el, say, S: snd, host: () => view === "son" ? $("pg") : $(view) }); on("goto", follow); on("fxhold", fxHold);
   on("eu", () => { if (!dev.eu?.hand || view === "jeu") return; if (view === "seq") seqUI.show(2); else { setTab(2); mode("seq"); } }); on("lost", lost);
 }
 function lost() { dev = null; offAll = () => {}; $("hi").hidden = false; $("msg").textContent = "Le FM-1 ne répond plus. Rebranche le câble : la connexion reprend toute seule. Sinon, touche Connecter."; $("msg").classList.add("err"); }
@@ -79,7 +79,8 @@ function page(same) {
 }
 const go = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
 // Punch FX, second appui : l'écran de la page où est vraiment le FM-1 ; à défaut, celui d'avant
-let leaving = false, before = "son";
+let leaving = false, before = "son", guest = false;      // guest : Punch FX n'est là que le temps où FX est tenu sur le FM-1
+function fxHold({ on, keys: k }) { if (on) { if (view !== "jeu") { mode("jeu"); guest = true; } } else if (guest) { guest = false; if (view === "jeu") leave(); } for (const b of $("jeu").querySelectorAll(".mc .keys [data-k]")) b.classList.toggle("hw", !!(k >> b.dataset.k & 1)); }
 function leave() { leaving = true; try { if (dev?.loc) follow(dev.loc); } finally { leaving = false; } if (view === "jeu") mode(before); }
 function follow({ fam: f, page: q, again }) {
   if (f) orbit = false; else if (again && view === "son" && !zone && !snd.open && $("sav").hidden) { orbit = !orbit; return page(); }
@@ -184,6 +185,7 @@ const build = () => {
   else { offAll(); paint = new Map(); const q = buildSeq(dev, { spk: tabs, col: COL, el, say, drag, fader: flat.level, pick: flat.pick, times: flat.times, level: flat.level, launch: quant }); offAll = q.off; seqUI = q; mixPaint = () => { paint.forEach((f) => f()); q.mix(); }; } sndSync();
 };
 function mode(v) {
+  guest = false;
   sav?.close(); offAll(); sonOff(); sonOff = offAll = mixPaint = () => {}; if (view !== "jeu") before = view; view = v; const son = v === "son"; for (const k of ["son", "seq", "arp", "jeu", "mix"]) $(k).hidden = k !== v; snd.open = null; lit();
   if (!dev) return; dev.wantFollow = true; dev.setFollow(true); if (v !== "seq") dev.stepsOn = null; if (v === "arp") arpAt = dev.loc?.fam === "ARP" ? Math.max(0, FAM.ARP.pages.indexOf(dev.loc.page)) : 0; if (v === "mix" && dev.loc?.fam === "GLO") mixAt = Math.max(0, FAM.GLO.pages.indexOf(dev.loc.page));
   build(); tabs(); if (son) go(); if (v === "mix") dev.go("GLO", FAM.GLO.pages[mixAt]); if (v === "arp") dev.go("ARP", FAM.ARP.pages[arpAt]);
@@ -192,7 +194,7 @@ function mode(v) {
 // la barre du haut, dans l'ordre des boutons du FM-1 : Home et MIX ARP SEQ, puis FX SEL ENV LFO EDIT. Punch FX n'existe que sur l'écran : il est à part, un éclair sur une pastille
 const Z = (n) => ZONES.findIndex((z) => z[0] === n), NAV = [["Home", "son", 0], ["Mix", "mix"], ["Arp", "arp"], ["Séq", "seq"], null, ...["FX", "Scale", "Env", "LFO", "Engine"].map((n) => [n, "son", Z(n)]), ["Punch FX", "jeu"]].map((q) => {
   if (!q) { $("nav").append(el("i")); return null; } const [n, v, z] = q, b = v === "jeu" ? $("px") : el("button", v === "seq" || v === "arp" || z ? "tr" : "", z === 0 ? ico("home") : n); if (v === "jeu") { b.innerHTML = ico("bolt"); b.setAttribute("aria-label", n); } else $("nav").append(b); if (z === 0) { b.id = "hm"; b.setAttribute("aria-label", n); }
-  b.onclick = () => { if (v !== "son") return v === "jeu" && view === "jeu" ? leave() : mode(v); const again = !z && dev && view === "son" && !zone && $("sav").hidden && !snd.open; orbit = again && !orbit; sav?.close(); zone = z; snd.open = null; if (view !== "son") return mode("son"); page(); go(); }; return { b, v, z };
+  b.onclick = () => { if (v !== "son") { if (v === "jeu" && guest) { guest = false; return; } return v === "jeu" && view === "jeu" ? leave() : mode(v); } const again = !z && dev && view === "son" && !zone && $("sav").hidden && !snd.open; orbit = again && !orbit; sav?.close(); zone = z; snd.open = null; if (view !== "son") return mode("son"); page(); go(); }; return { b, v, z };
 });
 const lit = () => NAV.forEach((q) => { if (!q) return; q.b.setAttribute("aria-pressed", view === q.v && (q.v !== "son" || q.z === zone)); q.b.disabled = !!dev && !!q.z && !vis(ZONES[q.z][1], dev.eng).length; });
 KEEP.setAttribute("aria-pressed", false); KEEP.onclick = () => { keep = !keep; KEEP.setAttribute("aria-pressed", keep); if (!keep && view === "jeu") offAll(); };
