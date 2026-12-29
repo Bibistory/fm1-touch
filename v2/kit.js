@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Version 2 : les réglages en aplats. Un potard, une colonne de couleur ; la hauteur est la valeur.
 // Le texte est posé deux fois, clair sur le fond et noir sur la couleur, et la couleur découpe le second : il reste lisible partout.
-import { F, show } from "../skiff.js";
+import { E, F, G, show } from "../skiff.js";
 export const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls || ""; e.innerHTML = html; return e; };
 
@@ -83,4 +83,12 @@ export function makeKit(dev, paint, hz = false) {
 // une valeur quelconque dans un aplat couché : get() 0..1, set(0..1), text() [valeur, unité]
 export function bar(label, { zero = 0, get, set, text, tap }) {
   const g = plane(label, { hz: true, zero }), sh = () => g.set(get(), ...text()); drag(g.e, get, (s, dx) => { set(s + dx); sh(); }, { up: (m, c) => { if (!m && !c) { tap?.(); sh(); } } }); keys(g.e, (a, b) => { set(get() + (a + b) / 127); sh(); }); g.e.setAttribute("aria-label", label); sh(); g.sh = sh; return g;
+}
+
+// sous les quatre colonnes : ce qui est à la piste, ce qui est à tout le morceau (les réglages globaux du FM-1, de G à E)
+export function reach(Z, ids) {
+  let last = null; Z.classList.add("own"); ids.forEach((x, k) => {
+    if (x === null) { last = null; return; } const song = x >= G && x < E; if (last && last.song === song) { last.e.style.gridColumn = `${last.k + 1}/${k + 2}`; return; }
+    const e = el("small", song ? "sg1" : "", song ? "Full song" : "This track"); e.style.gridColumn = `${k + 1}/${k + 2}`; last = { e, k, song }; Z.append(e);
+  });
 }

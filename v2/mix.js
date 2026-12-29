@@ -3,7 +3,7 @@
 // sont sur la ligne qu'ils tiennent. Puis delay, reverb, chorus et tempo : le dessin à gauche, les quatre potards à droite.
 import { FAM, G, P, show } from "../skiff.js";
 import { buildViz } from "../viz.js";
-import { bar, cl, drag, el, keys, plane } from "./kit.js";
+import { bar, cl, drag, el, keys, plane, reach } from "./kit.js";
 const insOld = new Map();
 // Filtre d'une piste, comme sur une table de DJ : au milieu rien, à gauche on coupe les aigus, à droite les graves. C'est l'INSERT de Skiff
 // en FILTR (forme 0 passe-bas, 127 passe-haut). Un autre effet dans l'INSERT ne se remplace qu'au second geste, et revient au milieu
@@ -44,6 +44,6 @@ export function buildMix(R, { dev, kit, paint, COL, say, at, go, quant }) {
   pgs[at].ids.forEach((x, k) => {
     if (kit.dead(x)) Z.append(el("div", "nil")); else if (x === G + 4) kit.times(Z, x, ["1/4", "1/8D", "1/8", "8T", "1/16", "16T"], 3); else if (x === G) kit.level(Z, x, [90, 120, 140].map((n) => [String(n), n])); else if (kit.cont(x)) kit.level(Z, x); else kit.pick(Z, x, 1); Z.lastChild.dataset.k = k;
   });
-  const vz = buildViz(dev, { el, pick: (p, x, n) => kit.pick(p, x, n, undefined, "all") }); A.append(vz.el, el("p", "", at === 4 ? "Tempo et swing du morceau" : "Commun aux six pistes")); paint().forEach((f, x) => paint().set(x, () => { f(); vz.f(); })); vz.to(at);
+  const vz = buildViz(dev, { el, pick: (p, x, n) => kit.pick(p, x, n, undefined, "all") }); A.append(vz.el); reach(Z, pgs[at].ids.map((x) => kit.dead(x) ? null : x)); paint().forEach((f, x) => paint().set(x, () => { f(); vz.f(); })); vz.to(at);
   return { mix: () => paint().forEach((f) => f()), knob: (k) => flash(Z.children[k]), head: vz.f };
 }

@@ -7,7 +7,7 @@ import { I, RATIOS } from "../fm6.js";
 import { E, F, FM, G, LDEST, P, ROUTES, freeRoutes, idsOf, isKit, pageName, show } from "../skiff.js";
 import { LFO_HZ_X100, TIME_MS_X10 } from "../tables.js";
 import { buildViz } from "../viz.js";
-import { bar, cl, drag, el, keys } from "./kit.js";
+import { bar, cl, drag, el, keys, reach } from "./kit.js";
 const DMODE = G + 27, LANES = ["Kick", "Snare", "Clap", "Cl hat", "Op hat", "Tom", "Rim", "Bell"], SENDS = [P.DIST, P.CHOR, P.DLY, P.REV];
 const DTIME = ["1/4", "1/8D", "1/8", "8T", "1/16", "16T"], SLDIV = ["1/8", "8T", "1/16", "16T", "1/32", "32T"], LS = ["OFF", "1/1", "1/2", "1/4", "1/8", "1/16"];
 const NOTE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], WN = ["Sinus", "Triangle", "Scie", "Carré", "Hasard"], EDEST = [["PITCH", 6], ["CUT", 5], ["SHP", 7]];
@@ -74,8 +74,7 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
         if (on()) { set(81, 0); set(27, 0); return; } if (!v(26)) set(26, 1); if (v(P.VOICE) && !v(P.AMODE)) set(P.VOICE, 0); if (v(27) !== 5) set(27, 2); set(81, 1); say("Touches blanches : C joue le premier accord, D le deuxième, etc.");
       }); const d = A.lastChild, r = el("div", "sws"); d.classList.add("dia"); d.setAttribute("aria-label", "Un accord de la gamme par touche blanche"); A.prepend(r); r.append(A.querySelector(".sw:not(.dia)"), d); [26, 27, 81].forEach((x) => tie(x, f));
     }
-    // l'envoi est à la piste, le reste de la page à tout le morceau
-    if (q.t === "Delay" || q.t === "Reverb") { Z.classList.add("own"); Z.append(el("small", "", "This track"), el("small", "", "Full song")); }
+    if (fx) reach(Z, ids.map((x) => kit.dead(x) ? null : x));
     for (const x of scl ? [P.VOICE, P.AMODE] : [DMODE, G + 7]) if (dev.dsc(x) && !paint.has(x)) paint.set(x, () => {}); paint.forEach((f, x) => paint.set(x, () => { f(); vz.f(); })); vizHead = vz.f; vz.to(pages.indexOf(q) + 1);
   } else if (q.env) envelope(); else if (q.t === "LFO" || q.t === "LFO 2") scope(); else if (q.n === 4) routes();
   else if (fm6 && q.n < 19) { const g = q.g || null, f = buildFm(A, { dev, el, drag, paint, g, active: () => q, open: (n, same) => { const p = pages.find((y) => y.t === n); if (!same || p !== q) open(p); } }); D.classList.add("fm"); offs.push(f); }
