@@ -52,7 +52,6 @@ exacte. En D et E l'écran du synthé n'est pas lisible par USB, et aucune app n
 | Felucca 1.8.6 | `hugelton/Felucca` | C. Ni miroir ni touches à distance. Son auteur le dit en fin de vie, remplacé par Fune |
 | Optimist | `w0ts/optimist` | A (commandes 106 MIRROR et 108 PANEL), C dans une forme différente, et 52 PAGES qui donne la liste des pages |
 | ChoralRoot | `Quixotic7/ChoralRootFM1` | D : INFO répond avec 0 moteur et 0 paramètre ; le reste sert à la sauvegarde |
-
 | fm1-base (`7bc43d4`) | `tidelands/fm1-base` | Une base, pas un firmware à jouer. Miroir version 5 (0x50 à 0x57) et services « companion » : capacités 0x60, fichiers 0x61, réglages 0x62. **Les deux sont coupés sauf demande de l'auteur**, et les réglages demandent en plus une table écrite par lui (`APP_PARAMS`) |
 | FIZZ (`7647770`) | `Quixotic7/FIZZ` | D. Construit sur fm1-base avec `mirror = false`, sans `companion`. Son SysEx (`F0 7D 46 5A`) donne l'identité et range des sons ; pas de liste de réglages |
 | X0X (`ce13c53`) | `charlesvestal/fm1-x0x` | D. INFO répond « X0X version » avec 0 moteur et 0 paramètre ; ni DESC ni WATCH. **Sa doc `web/EDITOR_PROTOCOL.md` décrit encore tout Felucca : ne pas s'y fier, c'est `editor.c` qui dit vrai** |
@@ -162,8 +161,7 @@ X0X et ses dérivés ont encore d'autres sens au-delà de 32 (40 et 41 y sont de
 2. Une commande ne part que si la fiche de ce firmware la contient **et** si INFO annonce ce qu'il faut. Pas de balayage
    de numéros pour « voir ce qui répond ».
 3. Jamais, sur aucun firmware : mise à jour (`F0 22 24 35…`, `00 59` hors 0x60 et 0x62, et hors 0x50 et 0x54 si le miroir
-   est un jour fait), effacement, redémarrage,
-   restauration, envoi de samples.
+   est un jour fait), effacement, redémarrage, restauration, envoi de samples.
 4. Firmware inconnu : lecture seule. S'il se dit de la famille Felucca et que ses descripteurs passent le contrôle de la
    section 6, les réglages s'ouvrent après un avertissement clair. Enregistrer reste impossible.
 5. Une seule demande à la fois, attendre la réponse.
