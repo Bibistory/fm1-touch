@@ -541,17 +541,17 @@ export class Device extends EventTarget {
       while (this.want) {
         const [f, p] = this.want; this.want = null;
         if (!f) { if (this.loc?.fam !== null || !this.loc) { if (!this.loc) { await this.tap(B.EDIT); await this.enc(EN.SELECT, -40); await wait(35); this.pn = 15; this.sure = true; } await this.tap(B.HOME); } this.loc = { fam: null }; continue; }
-        if (this.loc?.fam === f && this.loc.page === p) continue;
+        if (!this.slip && this.loc?.fam === f && this.loc.page === p) continue;
         // le miroir renvoie l'appui que le FM-1 a vraiment reçu (pas les crans). S'il manque, on recommence
         const n = detents(f, p, this.eng); let ok = false;
         for (let i = 0; i < 6 && !ok && !(this.want && i); i++) {
-          if (i) await wait(120);
-          this.clash = false; this.pressed = 0; ok = await this.tap(FAM[f].btn); if (ok) ok = await this.until(() => this.pressed); if (!ok) continue;
+          if (i) await wait(120); for (let k = 0; k < 40 && performance.now() - (this.slt || -1e4) < 150; k++) await wait(40);      // SELECT tourne encore : on attend qu'il se pose
+          this.clash = this.slip = false; this.pressed = 0; ok = await this.tap(FAM[f].btn); if (ok) ok = await this.until(() => this.pressed); if (!ok) continue;
           await this.enc(EN.SELECT, -40); await wait(35); if (n) { await this.enc(EN.SELECT, n); await wait(35); } if (this.clash) ok = false;
         }
         this.at({ fam: f, page: p }, ok); if (!ok) this.hr = null; this.opened = p.n; if (p.fm) await this.opSync();
       }
-    })().catch(() => { this.loc = null; }).finally(() => setTimeout(() => { this.nav = false; this.nt = performance.now(); if (this.want) this.go(...this.want); }, 80));
+    })().catch(() => { this.loc = null; }).finally(() => setTimeout(() => { this.nav = false; this.nt = performance.now(); if (this.slip && !this.want && this.loc?.page) this.want = [this.loc.fam, this.loc.page]; if (this.want) this.go(...this.want); }, 80));
   }
   // --- suivi des boutons du FM-1 (les enregistrements T et K du miroir d'écran)
   async setFollow(on) { if (!this.panel || on === this.follow || this.castFails > 3) return; this.follow = on; await this.link.ask(C.CAST, [on ? 1 : 0]).catch(() => {}); }
@@ -560,7 +560,7 @@ export class Device extends EventTarget {
     const ty = u32(a, 6) >>> 24, w = u32(a, 11), s = u32(a, 16) | 0;
     const fx = this.mrun || this.ms?.down || performance.now() - (this.me || -1e4) < 150;      // les effets de Punch FX passent par le bouton FX : ni page, ni réglage
     if (ty === 75) { if (fx) return; const r = w & 255; if (this.lb) { this.layer1 = true; if (this.nav) this.clash = true; }      // bouton + potard : une couche, le FM-1 ne change pas de page
-      if (this.eu) { const k = r - EN.K1; if (k >= 0 && k < 4) { this.euKnob(k, s); this.emit("knob", { k }); } return; } if (r === EN.PRESETS && this.onStep() && !this.nav) this.hop ? this.hopMoved(s) : this.stepMoved(s); if (this.loc?.page?.fm && !this.nav) { if (r === EN.PRESETS && performance.now() > (this.ours || 0)) this.opSet(this.fop + s); else if (r >= EN.K1) { this.fkt = performance.now(); this.fmLater(); } } if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT && !this.nav) this.stepped(s); }
+      if (this.eu) { const k = r - EN.K1; if (k >= 0 && k < 4) { this.euKnob(k, s); this.emit("knob", { k }); } return; } if (r === EN.PRESETS && this.onStep() && !this.nav) this.hop ? this.hopMoved(s) : this.stepMoved(s); if (this.loc?.page?.fm && !this.nav) { if (r === EN.PRESETS && performance.now() > (this.ours || 0)) this.opSet(this.fop + s); else if (r >= EN.K1) { this.fkt = performance.now(); this.fmLater(); } } if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT) { if (!this.nav) this.stepped(s); else if (!this.mrun) { this.clash = this.slip = true; this.slt = performance.now(); } } }
     if (ty === 67) return this.check(u32(a, 11));
     if (ty !== 84) return;
     const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
@@ -599,13 +599,14 @@ export class Device extends EventTarget {
     if (l[i] !== this.loc?.page) { this.hr = null; this.at({ fam, page: l[i] }, false); } return i;
   }
   stepped(s) {
-    const rest = performance.now() - (this.st || -1e4); this.st = performance.now(); this.opened = null;
+    let past = false; this.st = performance.now(); this.opened = null;
     const f = this.loc?.fam; if (!f || !FAM[f]) return; const v = vis(f, this.eng), d = Math.sign(s); let i = v.indexOf(this.loc.page);
     for (let n = Math.abs(s); n; n--) {                 // une page à fenêtres les fait défiler avant de laisser la place
       const w = (this.wins.get(v[i]) || 0) + d; if (v[i]?.w && w >= 0 && w < v[i].w) { this.wins.set(v[i], w); continue; }
-      if (!v[i + d]) { if (rest > 600 && v[i] === this.loc.page) this.emit("past", { f, d }); break; } i += d; if (v[i].w) this.wins.set(v[i], d > 0 ? 0 : v[i].w - 1);
+      if (!v[i + d]) { past = true; break; } i += d; if (v[i].w) this.wins.set(v[i], d > 0 ? 0 : v[i].w - 1);
     }
-    if (v[i] === this.loc.page || !v[i]) return; this.at({ fam: f, page: v[i] }, this.sure && this.hr !== null); this.emit("goto", this.loc); if (v[i].fm) this.opSync();
+    if (v[i] !== this.loc.page && v[i]) { this.at({ fam: f, page: v[i] }, this.sure && this.hr !== null); this.emit("goto", this.loc); if (v[i].fm) this.opSync(); }
+    if (past) this.emit("past", { f, d });
   }
 
   // --- la page, confirmée par le FM-1. Une fois par seconde, le miroir d'écran envoie une empreinte (cast.c cast_hash) :
