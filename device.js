@@ -509,7 +509,7 @@ export class Device extends EventTarget {
   enc(role, s) { return this.link.ask(C.PANEL, [1, role, s & 127], { retries: 0, front: true }); }
   // tourner un potard à la place des doigts : jamais pendant qu'un bouton est tenu, le FM-1 y verrait un raccourci (EDIT + potard 1 change
   // le moteur). go() attend de son côté que ce soit fini
-  spins = 0; async spin(f) { for (let i = 0; i < 60 && this.nav; i++) await wait(20); if (this.nav) return; this.spins++; try { await f(); await wait(12); } finally { this.spins--; } }
+  spins = 0; async spin(f, ok) { for (let i = 0; i < 60 && this.nav; i++) await wait(20); if (this.nav || ok && !ok()) return; this.spins++; try { await f(); await wait(12); } finally { this.spins--; } }
   // rend faux si l'appui a traîné : au-delà de 280 ms, le FM-1 y voit un bouton tenu, et ne change pas de page
   async tap(b) { const t = performance.now(); await this.contacts(1 << b, 0); await wait(30); await this.contacts(0, 0); const ok = performance.now() - t < 260; await wait(45); return ok; }
   // effets sur tout le mix : FX tenu + touches (dans l'ordre d'appui) + les potards. xy : filtre -100..100, crush 0..100 ;
@@ -625,7 +625,7 @@ export class Device extends EventTarget {
   kitLater() { this.kq ||= setTimeout(async () => { this.kq = null; if (performance.now() - this.ka < 300 || !this.kit) return; const l = this.lane; try { this.kit[l] = [...await this.link.ask(74, [l], { key: "kit" + l })].slice(0, 16); this.emit("kit"); } catch { /* câble */ } }, 60); }
   // --- SLICES : la tranche que tient le potard 1 (la dernière place est END). slN : combien il y en a, dit par le dessin
   slice = 0; slN = 16; slSet(v) { v = Math.max(0, Math.min(this.slN, v)); if (v !== this.slice) { this.slice = v; this.emit("slice"); } }
-  async sliceTo(v) { this.slSet(v); if (!this.panel || this.nav || this.loc?.page?.n !== 22) return; await this.spin(async () => { await this.enc(EN.K1, -40); await wait(6); if (this.slice) await this.enc(EN.K1, this.slice); }).catch(() => {}); }
+  async sliceTo(v) { this.slSet(v); if (!this.panel || this.nav || this.loc?.page?.n !== 22) return; await this.spin(async () => { await this.enc(EN.K1, -40); await wait(6); if (this.slice) await this.enc(EN.K1, this.slice); }, () => this.loc?.page?.n === 22).catch(() => {}); }
 
   // --- la page, confirmée par le FM-1. Une fois par seconde, le miroir d'écran envoie une empreinte (cast.c cast_hash) :
   // (piste | page << 4 | accueil << 12 | menu << 14 | couche << 16 | pas << 24) * 31^7 + le reste, qui ne dépend que de la
@@ -723,7 +723,7 @@ export class Device extends EventTarget {
   lsure = {}; lwant = false; note = [-1, -1e4]; ktime = -1e4;
   async laneAbs() {
     this.lwant = true; if (this.lrunning) return; this.lrunning = true;
-    try { while (this.lwant && !this.gone) { this.lwant = false; await wait(0); for (let i = 0; i < 40 && (this.nav || !this.sure); i++) await wait(30); if (this.nav || !this.sure || this.kind() !== "lane" || !this.panel) break; const v = this.lane; this.ours = performance.now() + 400; await this.spin(async () => { if (this.loc?.page?.n === 20) { for (let i = 0; i < 7; i++) { await this.enc(EN.PRESETS, -1); await wait(6); } for (let i = 0; i < v; i++) { await this.enc(EN.PRESETS, 1); await wait(6); } } else { await this.enc(EN.K1, -8); await wait(6); if (v) await this.enc(EN.K1, v); } }); this.lsure[this.t[this.sel].eng] = true; await wait(30); } } catch { /* câble */ } finally { this.lrunning = false; }
+    try { while (this.lwant && !this.gone) { this.lwant = false; await wait(0); for (let i = 0; i < 40 && (this.nav || !this.sure); i++) await wait(30); if (this.nav || !this.sure || this.kind() !== "lane" || !this.panel) break; const v = this.lane; this.ours = performance.now() + 400; await this.spin(async () => { if (this.loc?.page?.n === 20) { for (let i = 0; i < 7; i++) { await this.enc(EN.PRESETS, -1); await wait(6); } for (let i = 0; i < v; i++) { await this.enc(EN.PRESETS, 1); await wait(6); } } else { await this.enc(EN.K1, -8); await wait(6); if (v) await this.enc(EN.K1, v); } }, () => this.kind() === "lane"); if (this.kind() !== "lane") break; this.lsure[this.t[this.sel].eng] = true; await wait(30); } } catch { /* câble */ } finally { this.lrunning = false; }
   }
   laneOnce() { if (this.kind() === "lane" && !this.lsure[this.t[this.sel].eng]) this.laneAbs(); }
   // une touche du clavier choisit la voie qu'elle joue, si le FM-1 envoie ses notes en MIDI. Mix voies le fait seul, Voies non.
@@ -740,8 +740,9 @@ export class Device extends EventTarget {
   struck() { const now = performance.now(); if (this.loc?.page?.n === 22 && !this.nav && now - this.note[1] < 120 && now - this.ktime < 120) { const n = this.slN || 1, p = this.t[this.sel].p, j = (this.note[0] - 60 - p[P.ROOT] + p[this.pe + 2]) % n; this.ktime = -1e4; return this.slSet(j < 0 ? j + n : j); } if (this.nav || this.kind() !== "lane" || now - this.note[1] > 120 || now - this.ktime > 120) return; const l = laneOf(this.note[0]); this.ktime = -1e4; if (l === this.lane) return; this.pickSet("lane", l); if (this.loc.page.n === 19) this.laneAbs(); }
   async pickTo(k, v) {
     let d = v - this[k]; const on = this.panel && this.sure && this.kind() === k && !this.nav; this.pickSet(k, v); if (k === "lane") return on ? this.laneAbs() : void (this.lsure[this.t[this.sel].eng] = false); if (k === "glane" && !on) this.gsure = false; if (!on || !d && (k !== "glane" || this.gsure)) return;
-    const one = (n) => this.spin(() => { this.ours = performance.now() + 250; return this.enc(EN.K1, n); }).catch(() => {});
-    if (k === "glane" && !this.gsure) { this.gsure = true; for (let i = 0; i < 7; i++) { await one(-1); await wait(20); } d = v; }      // sa voie de départ est inconnue : repartir de la première
-    for (; d; d -= Math.sign(d)) { await one(Math.sign(d)); await wait(30); }
+    // la page a pu changer entre deux crans : le potard 1 y règle autre chose (LENGTH sur Pattern), s'arrêter là
+    const t = this.sel, still = () => this.kind() === k && this.sel === t, one = (n) => this.spin(() => { this.ours = performance.now() + 250; return this.enc(EN.K1, n); }, still).catch(() => {}), left = () => { if (still()) return false; if (k === "glane") this.gsure = false; return true; };
+    if (k === "glane" && !this.gsure) { this.gsure = true; for (let i = 0; i < 7; i++) { await one(-1); await wait(20); if (left()) return; } d = v; }      // sa voie de départ est inconnue : repartir de la première
+    for (; d; d -= Math.sign(d)) { await one(Math.sign(d)); await wait(30); if (left()) return; }
   }
 }

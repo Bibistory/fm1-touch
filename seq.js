@@ -18,7 +18,7 @@ let wipe = false, tab = 0, six = false, zoom = null, top = null, topT = -1, foll
 // i : la page de SEQ sur le FM-1
 export const setTab = (i) => { tab = Math.max(0, i); };
 
-export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, times, level, mark }) {
+export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, times, level, up, mark }) {
   const V2 = !!globalThis.FM1_FACE, root = document.getElementById("seq"), drum = (t) => dev.t[t].eng === 10 || dev.t[t].eng === 14, len = (t) => dev.t[t].p[P.SLEN];
   const on = (s) => !!s && s.time !== 2 && (s.time === 1 || s.notes.length > 0 || s.hit > 0);
   root.innerHTML = ""; const bar = el("div", "bar2"), tb = el("div", "tabs"), head = el("div"), body = el("div", "body"), foot = el("div", "foot"); let grid = el("div", "grid"), pat = null; head.id = "sq"; bar.append(tb, head);
@@ -71,7 +71,7 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
   function draw() {
     pat?.off(); pat = null; [...tb.children].forEach((b, i) => b.setAttribute("aria-pressed", i === tab)); foot.hidden = true; body.innerHTML = ""; body.className = "body"; root.classList.toggle("song", tab === 4);
     const q = FAM.SEQ.pages[tab]; if ((dev.loc?.page !== q || dev.nav) && !dev.eu?.hand) dev.go("SEQ", q); if (topT !== dev.sel) { topT = dev.sel; top = null; big = false; born = performance.now(); mem.pg = 0; mem.sel = [0, 0]; } map = null;
-    const o = { foot, head, el, say, drag, fader, pick, times, level, col, scales: SCALES, lanes: LANES, name, hits, drum, pause, pagesMap, sync }; zoom = six ? null : dev.sel;
+    const o = { foot, head, el, say, drag, fader, pick, times, level, up, col, scales: SCALES, lanes: LANES, name, hits, drum, pause, pagesMap, sync }; zoom = six ? null : dev.sel;
     if (tab > 1) { dev.stepsOn = null; cells = []; rows = []; zoom = dev.sel; const area = el("div"); body.append(area); pat = buildPat(dev, tab, { area, ...o }); geo = key(); sync(); return mix(); }
     const n = Math.max(1, Math.ceil(Math.max(...(zoom === null ? dev.t.map((_, i) => len(i)) : [len(zoom)])) / 16)); mem.pg = Math.min(mem.pg, n - 1);
     body.className = "body" + (zoom === null ? "" : " roll"); const area = el("div"), nums = el("div", "nums"); if (zoom !== null) body.append(area, nums); body.append(grid);
@@ -85,7 +85,7 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
     // Zoom et Effacer agissent sur le clavier : à côté de lui. Sans clavier (6 pistes), Effacer reste en haut
     const T = zoom === null ? head : el("div", "tl"), act = (h, f, a) => { const b = btn(h, f, a); T.append(b); return b; }; if (T !== head) { T.append(hp); body.append(T); }
     if (zoom !== null && !drum(zoom) && !wipe) act(ib("zoom", "Zoom"), () => { big = !big; top = null; draw(); }, big).setAttribute("aria-label", "Grandes lignes, pour toucher les notes");
-    if (wipe) { act(`${ico("bin")}<span>Piste ${dev.sel + 1}</span>`, () => erase([dev.sel])).className = "er"; if (zoom === null) act(ib("bin", "Tout"), () => erase([0, 1, 2, 3, 4, 5])).className = "er"; } act(wipe ? ib("ok", "Fini") : ib("gum", "Effacer"), () => { wipe = !wipe; draw(); }, wipe);
+    if (wipe) { act(`${ico("bin")}<span>Piste ${dev.sel + 1}</span>`, () => erase([dev.sel])).className = "er"; if (zoom === null) act(ib("bin", "Tout"), () => erase([0, 1, 2, 3, 4, 5])).className = "er"; } act(wipe ? ib("ok", "Fini") : ib("gum", "Effacer"), () => { wipe = !wipe; if (wipe && V2 && zoom !== null) say("Passe le doigt sur les notes à effacer."); draw(); }, wipe);
     lay(); geo = key(); mix(); sync();
   }
   // la carte des mesures : le motif entier (ou la courbe d'automation), la page en cours, et « Suivre ». src : le dessin
@@ -207,12 +207,13 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
     if (roll() && !fing.size && ev.clientX < left()) { grid.setPointerCapture(ev.pointerId); fing.set(ev.pointerId, pull(ev)); return; }      // le clavier de gauche : tirer fait défiler
     const p = find(ev, undefined, true); if (!p) return; grid.setPointerCapture(ev.pointerId); const [y, x] = p, r = rows[y], i = mem.pg * 16 + x; if (i >= len(r.t)) return say(`Cette piste s'arrête au pas ${len(r.t)}.`); const o = lit(y, x);
     if (zoom === null) { fing.set(ev.pointerId, { v: !o, y, l: p }); return put(y, x, !o); }
-    if (fing.size) return; pause(); const g = shot(zoom); if (!g) return; const f = { g, t: zoom, p, x: ev.clientX, y0: ev.clientY, i, j: i, off: 0, o }; fing.set(ev.pointerId, f); if (r.l !== undefined && r.l !== dev.glane && !tab) dev.pickTo("glane", r.l);
+    if (fing.size) return; pause(); if (wipe && V2) { fing.set(ev.pointerId, { gum: true, t: zoom, l: p }); return put(y, x, false); } const g = shot(zoom); if (!g) return; const f = { g, t: zoom, p, x: ev.clientX, y0: ev.clientY, i, j: i, off: 0, o }; fing.set(ev.pointerId, f); if (r.l !== undefined && r.l !== dev.glane && !tab) dev.pickTo("glane", r.l);
     if (o) { f.l = r.l; f.n = r.note; if (W) { f.w = W; f.i = begin(W, i, r.note); f.off = i - f.i; } f.j = f.i; } else if (r.l !== undefined) put(y, x, true); else { f.n = r.note; f.wait = true; ghost(f); } choose(f.i);      // synthé : la note se pose quand le doigt se lève
   };
   grid.onpointermove = (ev) => {
     const f = fing.get(ev.pointerId); if (!f) return;
     if (zoom === null) { const p = find(ev, f.y); if (!p || p[1] === f.l[1]) return; const x = f.l[1], n = Math.abs(p[1] - x); for (let k = 1; k <= n; k++) put(f.y, Math.round(x + (p[1] - x) * k / n), f.v); f.l = p; return; }
+    if (f.gum) { const p = find(ev); if (!p || f.t !== zoom || p[0] === f.l[0] && p[1] === f.l[1]) return; const [y, x] = f.l, n = Math.max(Math.abs(p[0] - y), Math.abs(p[1] - x)); for (let k = 1; k <= n; k++) put(Math.round(y + (p[0] - y) * k / n), Math.round(x + (p[1] - x) * k / n), false); f.l = p; return; }
     if (f.sc !== undefined) { if (f.t === zoom) { const k = f.sc + Math.round((ev.clientY - f.y0) / f.h); if (k !== f.k) { f.k = k; slide(k); } } return; }
     if (f.wait && f.t === zoom && Math.abs(ev.clientX - f.x) < cells[0][0].offsetWidth * .7) { const q = find(ev); if (q && rows[q[0]].note !== f.n) { f.n = rows[q[0]].note; f.p = [q[0], f.p[1]]; ghost(f); } return; }      // pas encore posée : elle suit le doigt en hauteur
     if (f.t !== zoom || f.bad || !f.mv && Math.hypot(ev.clientX - f.x, ev.clientY - f.y0) < 8) return; f.mv = true; if (f.wait) { f.wait = false; ghost(null); got = { i: f.i, n: f.n }; f.bad = !note(f.g, f.i, f.n, 1); if (f.bad) return; } const p = find(ev); if (!p || p[0] === f.p[0] && p[1] === f.p[1]) return; const [y0, x0] = f.p; f.p = p; f.far = true;
@@ -221,7 +222,7 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
     else note(f.g, f.i, f.n, Math.max(1, mem.pg * 16 + p[1] - f.i + 1));                                      // synthé : tirer allonge la note
   };
   grid.onpointerup = grid.onpointercancel = (ev) => {
-    const f = fing.get(ev.pointerId); fing.delete(ev.pointerId); if (!f || zoom === null || f.t !== zoom || f.sc !== undefined) return; ghost(null); if (f.wait && ev.type === "pointerup") { note(f.g, f.i, f.n, 1); got = { i: f.i, n: f.n }; }
+    const f = fing.get(ev.pointerId); fing.delete(ev.pointerId); if (!f || f.gum || zoom === null || f.t !== zoom || f.sc !== undefined) return; ghost(null); if (f.wait && ev.type === "pointerup") { note(f.g, f.i, f.n, 1); got = { i: f.i, n: f.n }; }
     if (f.o && !f.far && ev.type === "pointerup") { if (f.l !== undefined) put(f.p[0], f.p[1], false); else if (got?.i === f.i && got.n === f.n) { note(f.g, f.i, f.n, 0); got = null; } else got = { i: f.i, n: f.n }; } else if (f.o && f.far) got = null;
     // seule sur son pas, la note emporte l'automation du pas
     if (f.vals && f.j !== f.i) for (const e of (dev.motion[zoom]?.ev || []).filter((e) => e.s === f.i)) { dev.motionSet(zoom, e.s, e.id, null); dev.motionSet(zoom, f.j, e.id, e.v, e.k); }
