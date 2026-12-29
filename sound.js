@@ -7,7 +7,7 @@ const long = (n) => ({ MAJ: "majeur", MIN: "mineur" })[n] || n;
 export function buildSound(B, { dev, el, say, S, host, view, closed }) {
   B.innerHTML = "<span></span><b></b><em></em>"; const [T, N, K] = B.children;
   const engs = () => dev.engList(dev.sel), pres = () => { const s = dev.sound(); return dev.presets(s.eng); };
-  const at = () => { const s = dev.sound(); return pres().findIndex((q) => q.slot === s.slot && (s.slot !== undefined || q.preset === s.preset)); };
+  const at = () => { const s = dev.sound(); return pres().findIndex((q) => q.slot === s.slot && (s.slot !== undefined || q.preset === (dev.names[s.eng] || []).indexOf(dev.names[s.eng]?.[s.preset]))); };
   const load = (w) => dev.pickSound(w).then((m) => { if (m) say(m); }, () => {});
   const pre = (d) => { const l = pres(), i = at(); if (l.length) load(l[i < 0 ? 0 : (i + d + l.length) % l.length]); };
   let over = null, sig = "";

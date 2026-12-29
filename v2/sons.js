@@ -28,6 +28,8 @@ export function sonsView({ dev, el, s, i, engs, pres, load, pre, close }) {
   t.textContent = l[i]?.name ?? "…"; dn.onclick = () => pre(-1); up.onclick = () => pre(1); x.onclick = close;
   // toucher le synthé déjà choisi ne recharge rien : on perdrait ses réglages
   for (const e of engs()) { const q = el("button", "", sign(e) + "<span></span>"); q.lastChild.textContent = dev.engines[e]; q.setAttribute("aria-pressed", e === s.eng); q.onclick = () => { if (e !== dev.sound().eng) load({ eng: e, preset: 0 }); }; Y.append(q); }
-  l.forEach((w, k) => { const q = el("button", w.slot === undefined ? "" : "my"); q.textContent = w.name; q.setAttribute("aria-pressed", k === i); if (k === i) cur = q; q.onclick = () => load(w); g.append(q); });
+  // les numéros du FM-1 : la place dans les sons du synthé, U et l'emplacement pour ceux de l'utilisateur. De haut en bas, tout visible jusqu'à 28
+  const cols = l.length < 15 ? 2 : l.length < 22 ? 3 : 4, two = (n) => String(n).padStart(2, "0"); g.style.setProperty("--co", cols); g.style.setProperty("--ro", Math.max(Math.ceil(l.length / cols), 5)); g.classList.toggle("lg", cols === 2);
+  l.forEach((w, k) => { const q = el("button", w.slot === undefined ? "" : "my", "<i></i><span></span>"); q.firstChild.textContent = w.slot === undefined ? two(k + 1) : "U" + two(w.slot + 1); q.lastChild.textContent = w.name; q.setAttribute("aria-pressed", k === i); if (k === i) cur = q; q.onclick = () => load(w); g.append(q); });
   return { over, g, cur, ready: () => buildWave(H, dev, el, false) };
 }

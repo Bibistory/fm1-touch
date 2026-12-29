@@ -103,7 +103,8 @@ export class Device extends EventTarget {
   engList(t) { return ENG_ORDER.filter((e) => e < this.engines.length && this.engines[e] !== "-" && !(this.light[0] >> t & 1 && this.light[1] >> e & 1)); }
   sound() { const g = this.goal, t = this.t[this.sel]; return g ? { eng: g.eng, preset: g.preset, slot: g.slot } : { eng: t.eng, preset: t.preset, slot: this.user[this.sel] }; }
   // les presets d'un moteur, puis les sons de l'utilisateur sur ce moteur. Vide tant que la réponse n'est pas là
-  presets(e) { if (!this.names[e]) { this.readNames(e).catch(() => {}); return []; } return [...this.names[e].map((name, preset) => ({ eng: e, preset, name })), ...this.ups.filter((u) => u.eng === e).map((u) => ({ eng: e, preset: 0, slot: u.slot, name: u.name }))]; }
+  // un nom déjà vu est un ancien numéro gardé pour les vieux projets (SAMPLE 1 et 4) : le FM-1 le saute aussi
+  presets(e) { if (!this.names[e]) { this.readNames(e).catch(() => {}); return []; } return [...this.names[e].map((name, preset) => ({ eng: e, preset, name })).filter((w, i) => this.names[e].indexOf(w.name) === i), ...this.ups.filter((u) => u.eng === e).map((u) => ({ eng: e, preset: 0, slot: u.slot, name: u.name }))]; }
   async readNames(e) { if (this.asked === e) return; this.asked = e; try { const a = await this.link.ask(C.NAMES, [e]), l = []; let i = 2; for (let k = 0; k < a[1]; k++) { let s; [s, i] = str(a, i); l.push(s); } this.names[e] = l; } finally { this.asked = null; } this.emit("sound"); }
   async readUser() {
     const l = []; for (let n = 0, tot = 1; n < tot; n += 16) { const a = await this.link.ask(C.UPLIST, [n, 16]); tot = a[2]; let i = 3; for (let k = 0; k < a[1]; k++) { const [s, j] = str(a, i + 2); if (a[i]) l.push({ slot: a[0] + k, eng: a[i + 1], name: s }); i = j; } }
