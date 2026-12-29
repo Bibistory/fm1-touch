@@ -122,7 +122,7 @@ export function buildViz(dev, { el, pick }, kind) {
   const inScale = (k) => SCALE[pv(26)] >> ((k - pv(25)) % 12 + 12) % 12 & 1;
   // la gamme sur une octave, puis l'accord que donne chacune de ses notes
   const scale = () => {
-    const ro = pv(25), sc = pv(26), tr = pv(28), h = Math.min(120, H * .4); big(sc ? `${NN[ro]} ${pt(26)}` : "Chromatique", INK); piano(0, 12, 14, 46, W - 26, h, (k) => k % 12 === ro ? K[0] : inScale(k) ? K[1] : null, true);
+    const ro = pv(25), sc = pv(26), tr = pv(28), h = V2 ? Math.max(44, Math.min(120, H * .4, H - 136)) : Math.min(120, H * .4); big(sc ? `${NN[ro]} ${pt(26)}` : "Chromatique", INK); piano(0, 12, 14, 46, W - 26, h, (k) => k % 12 === ro ? K[0] : inScale(k) ? K[1] : null, true);
     const y0 = 46 + h + 28, d = [...Array(12).keys()].map((i) => (i + ro) % 12).filter(inScale); if (sc) { const seven = d.length === 7; text(seven ? "Ses accords" : "Ses notes", 14, y0, DIM); const co = 4, c = (W - 28) / co, rh = Math.min(30, (H - y0 - 14 - (tr ? 22 : 0)) / 2);
       d.forEach((k, i) => { const X = 14 + i % co * c, Y = y0 + 10 + Math.floor(i / co) * rh, a = seven ? chordOf(1, 0, ro, sc, 60 + ro + (k - ro + 12) % 12) : null; if (Y + rh > H) return; box(X, Y, c - 4, rh - 4, i ? OFFC : K[0]); text(a ? chordName(a.r, a.m).replace("dim", "°") : NN[k], X + (c - 4) / 2, Y + rh / 2 + 4, i ? INK : "#0b0d0c", "center"); }); }
     else text("toutes les notes", 14, y0, DIM); if (tr) text(`transposé de ${pt(28)}`, 14, H - 9, K[3]);

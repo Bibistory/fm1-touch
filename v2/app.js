@@ -75,7 +75,7 @@ function page(same) {
   if (same && deck && deck.key === fam() && deck.frame(cur())) return sndSync(); deck = null; sonOff(); sonOff = () => {}; mixPaint = () => {};
   const p = $("pg"), f = fam(); if (f && !pages().length) { zone = 0; return page(); } paint = new Map(); p.innerHTML = ""; p.className = f ? "" : orbit ? "orbs" : "home"; lit();
   if (f) { const ps = pages(), q = cur(); deck = { key: f, ...buildDeck(p, { dev, kit, paint, say, pages: ps, cur: q, open: (n) => { sub[f] = pages().indexOf(n); page(true); go(); } }) }; for (const x of [P.ROOT, P.SCALE]) { const o = paint.get(x); if (o) paint.set(x, () => { o(); sndSync(); }); } return sndSync(); }
-  const h = orbit ? buildOrbit(p, { dev, el, COL, drag, keys, paint, say, ...kit }) : buildHome(p, { dev, kit: flat, paint, COL, say, notes: () => { setTab(0); mode("seq"); } }); sonOff = h.off; mixPaint = h.mix; mixPaint(); sndSync();
+  const h = orbit ? buildOrbit(p, { dev, el, COL, drag, keys, paint, say, ...kit }) : buildHome(p, { dev, kit: flat, paint, COL, say, notes: () => { setTab(0); mode("seq"); } }); sonOff = h.off; p.querySelector(".k4")?.append(LQ); mixPaint = () => { h.mix(); quant(); }; mixPaint(); sndSync();
 }
 const go = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
 // Punch FX, second appui : l'écran de la page où est vraiment le FM-1 ; à défaut, celui d'avant
