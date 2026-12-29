@@ -62,20 +62,20 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
   const T = Z.children; if (q.t === "Insert" && !v(P.ITYPE)) [...T].slice(1).forEach((e) => e.classList.add("out")); if (q.t === "Slicer") tie(P.SLCR, () => [...T].slice(1).forEach((e) => e.classList.toggle("out", !v(P.SLCR))));
 
   // --- à gauche : le dessin, et l'interrupteur de la page au-dessus
-  const head = (on, word, f) => { const b = el("button", "sw", "<i></i><span></span>"); b.setAttribute("role", "switch"); b.onclick = f; A.append(b); return () => { const o = on(); b.setAttribute("aria-checked", !!o); b.lastChild.textContent = word(o); }; };
+  const head = (on, word, f) => { const b = el("button", "sw", "<span></span><b></b>"); b.setAttribute("role", "switch"); b.onclick = f; A.append(b); return () => { const o = on(), [n, s] = word(o); b.setAttribute("aria-checked", !!o); b.firstChild.textContent = n; b.lastChild.textContent = s ?? ""; }; };
   if (fx || scl) {
-    const s = SW[q.t], key = t + ":" + s?.[0]; if (s) { const [x, def] = s; tie(x, head(() => v(x), (o) => q.t === "Gamme" ? o ? txt(x) : "Quantize" : o ? `${q.t} ${txt(x)}` : `${q.t} coupé`, () => { const o = v(x); if (o) last[key] = o; set(x, o ? 0 : last[key] || (def === 1 && t === 0 && (x === 92 || x === 135) ? 2 : def)); })); }
-    else { const n = () => SENDS.filter((x) => v(x)).length, f = head(n, (o) => o ? `${o} effet${o > 1 ? "s" : ""} en marche` : "Aucun effet", () => { const o = SENDS.map(v); if (o.some(Boolean)) { dry[t] = o; SENDS.forEach((x) => set(x, 0)); } else if (dry[t]) SENDS.forEach((x, i) => set(x, dry[t][i])); else say("Rien à remettre : monte d'abord un effet."); }); SENDS.forEach((x) => tie(x, f)); }
+    const s = SW[q.t], key = t + ":" + s?.[0]; if (s) { const [x, def] = s; tie(x, head(() => v(x), (o) => q.t === "Gamme" ? ["Quantize"] : [q.t === "Duck" ? "Sidechain" : q.t, !o ? "OFF" : ["Slicer", "Duck", "Follow", "Insert", "Accord"].includes(q.t) ? txt(x) : "ON"], () => { const o = v(x); if (o) last[key] = o; set(x, o ? 0 : last[key] || (def === 1 && t === 0 && (x === 92 || x === 135) ? 2 : def)); })); }
+    else { const n = () => SENDS.filter((x) => v(x)).length, f = head(n, (o) => o ? [`${o} effect${o > 1 ? "s" : ""}`, "ON"] : ["Effects", "OFF"], () => { const o = SENDS.map(v); if (o.some(Boolean)) { dry[t] = o; SENDS.forEach((x) => set(x, 0)); } else if (dry[t]) SENDS.forEach((x, i) => set(x, dry[t][i])); else say("Rien à remettre : monte d'abord un effet."); }); SENDS.forEach((x) => tie(x, f)); }
     const vz = buildViz(dev, { el, pick: (p, x, n) => pick(p, x, n, undefined, "all") }, scl ? "scl" : "fx"); A.append(vz.el);
-    if (q.t === "Insert") { const g = bar("Mix de l'insert", { get: () => v(P.IMIX) / 127, set: (n) => set(P.IMIX, Math.round(cl(n) * 127)), text: () => [Math.round(v(P.IMIX) / 1.27), "%"] }); A.append(g.e); tie(P.IMIX, g.sh); }
+    if (q.t === "Insert") { const g = bar("MIX", { get: () => v(P.IMIX) / 127, set: (n) => set(P.IMIX, Math.round(cl(n) * 127)), text: () => [Math.round(v(P.IMIX) / 1.27), "%"] }); A.append(g.e); tie(P.IMIX, g.sh); tie(P.ITYPE, () => g.e.classList.toggle("out", !v(P.ITYPE))); }
     // le DIA3 du FM-1, l'accord de la gamme sur chaque note, et son QUANTIZE WHITE : la gamme sur les touches blanches, C joue la tonique
     if (q.t === "Gamme" && !isKit(dev.t[t].eng)) {
-      const on = () => (v(81) === 1 || v(81) === 2) && (v(27) === 2 || v(27) === 5), f = head(on, () => "Accords", () => {
+      const on = () => (v(81) === 1 || v(81) === 2) && (v(27) === 2 || v(27) === 5), f = head(on, () => ["Chords"], () => {
         if (on()) { set(81, 0); set(27, 0); return; } if (!v(26)) set(26, 1); if (v(P.VOICE) && !v(P.AMODE)) set(P.VOICE, 0); if (v(27) !== 5) set(27, 2); set(81, 1); say("Touches blanches : C joue le premier accord, D le deuxième, etc.");
       }); const d = A.lastChild, r = el("div", "sws"); d.classList.add("dia"); d.setAttribute("aria-label", "Un accord de la gamme par touche blanche"); A.prepend(r); r.append(A.querySelector(".sw:not(.dia)"), d); [26, 27, 81].forEach((x) => tie(x, f));
     }
-    if (q.t === "Delay" || q.t === "Reverb") A.append(el("p", "", "Violet : cette piste. Le reste : tout le morceau."));
-    const say1 = { Mix: "Un coup, et ce que chaque effet lui ajoute.", Slicer: "Coupe le son en rythme, sur 16 pas.", Duck: "Baisse cette piste à chaque coup d'une autre." }[q.t]; if (say1 && fx) A.append(el("p", "", say1));
+    // l'envoi est à la piste, le reste de la page à tout le morceau
+    if (q.t === "Delay" || q.t === "Reverb") { Z.classList.add("own"); Z.append(el("small", "", "This track"), el("small", "", "Full song")); }
     for (const x of scl ? [P.VOICE, P.AMODE] : [DMODE, G + 7]) if (dev.dsc(x) && !paint.has(x)) paint.set(x, () => {}); paint.forEach((f, x) => paint.set(x, () => { f(); vz.f(); })); vizHead = vz.f; vz.to(pages.indexOf(q) + 1);
   } else if (q.env) envelope(); else if (q.t === "LFO" || q.t === "LFO 2") scope(); else if (q.n === 4) routes();
   else if (fm6 && q.n < 19) { const g = q.g || null, f = buildFm(A, { dev, el, drag, paint, g, active: () => q, open: (n, same) => { const p = pages.find((y) => y.t === n); if (!same || p !== q) open(p); } }); D.classList.add("fm"); offs.push(f); }
