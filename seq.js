@@ -18,8 +18,8 @@ let wipe = false, tab = 0, six = false, zoom = null, top = null, topT = -1, foll
 // i : la page de SEQ sur le FM-1
 export const setTab = (i) => { tab = Math.max(0, i); };
 
-export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, times, level }) {
-  const root = document.getElementById("seq"), drum = (t) => dev.t[t].eng === 10 || dev.t[t].eng === 14, len = (t) => dev.t[t].p[P.SLEN];
+export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, times, level, mark }) {
+  const V2 = !!globalThis.FM1_FACE, root = document.getElementById("seq"), drum = (t) => dev.t[t].eng === 10 || dev.t[t].eng === 14, len = (t) => dev.t[t].p[P.SLEN];
   const on = (s) => !!s && s.time !== 2 && (s.time === 1 || s.notes.length > 0 || s.hit > 0);
   root.innerHTML = ""; const bar = el("div", "bar2"), tb = el("div", "tabs"), head = el("div"), body = el("div", "body"), foot = el("div", "foot"); let grid = el("div", "grid"), pat = null; head.id = "sq"; bar.append(tb, head);
   root.append(bar, body, foot); foot.hidden = true;
@@ -37,7 +37,7 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
     if (wipe && u.length) { all = u; n = Math.min(14, u.length); mid = u.length - 1; }
     else {
       const p = usedOf(t, mem.pg * 16, mem.pg * 16 + 16), a = Math.min(...mem.sel), c = usedOf(t, a, a + 1), v = big ? (c.length ? c : p.length ? p : u) : !u.length || fit(u) || !p.length ? u : p, root = 60 + dev.t[t].p[P.ROOT];
-      n = big ? 12 : !u.length ? 14 : fit(u) ? Math.max(14, u.at(-1) - u[0] + 3) : MAX; mid = Math.ceil((v.length ? v[0] + v.at(-1) : 2 * root + 11) / 2 + (n - 1) / 2) - 12;
+      n = big ? V2 ? 7 : 12 : !u.length ? 14 : fit(u) ? Math.max(14, u.at(-1) - u[0] + 3) : MAX; mid = Math.ceil((v.length ? v[0] + v.at(-1) : 2 * root + 11) / 2 + (n - 1) / 2) - 12;
       // trop étalé pour tenir : la fenêtre qui montre le plus de notes, les flèches vont chercher les autres
       if (v.length && v.at(-1) - v[0] >= n) { const cnt = new Map(); (W || []).slice(v === u ? 0 : mem.pg * 16, v === u ? undefined : mem.pg * 16 + 16).forEach((w) => w.ns.forEach((_, k) => cnt.set(k, (cnt.get(k) || 0) + 1))); let best = -1; for (const lo of v) { const q = v.filter((k) => k >= lo && k < lo + n - 1).reduce((m, k) => m + (cnt.get(k) || 1), 0); if (q > best) { best = q; mid = lo + n - 2 - 12; } } }
     }
@@ -140,6 +140,8 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
   function paint(y, x) {
     const e = cells[y]?.[x]; if (!e) return; const r = rows[y], s = at(y, x), o = lit(y, x), i = mem.pg * 16 + x; e.classList.toggle("on", o); e.classList.toggle("tie", o && (r.note !== undefined ? W[i].ns.get(r.note) === true : s.time === 1)); if (r.l !== undefined) e.classList.toggle("ac", o && !!((s.flags & 1 ? 255 : s.acc) >> r.l & 1)); e.classList.toggle("no", i >= len(r.t));
     e.textContent = zoom !== null || !o || s.time === 1 ? "" : drum(r.t) ? "•".repeat(Math.min(3, LANES.filter((_, l) => hits(s) >> l & 1).length)) : name(s.notes[0] ?? LNOTE[31 - Math.clz32(s.hit & -s.hit)]) + (s.notes.length > 1 ? "+" : "");
+    // mark : de quoi dessiner ce que NOTES et FEEL font à ce coup (v2/relief.js)
+    if (mark && zoom !== null) { e.classList.remove("rl"); if (o && !s.time && (r.note === undefined || !W[i].ns.get(r.note))) mark(e, s, { drum: r.l !== undefined, acc: r.l !== undefined ? (s.flags & 1 ? 255 : s.acc) >> r.l & 1 : s.flags & 1, long: r.note !== undefined && x < 15 && W[i + 1]?.ns.get(r.note) === true }); }
     e.setAttribute("aria-pressed", o); e.setAttribute("aria-label", `Piste ${r.t + 1}, ${r.l !== undefined ? LANES[r.l] + ", " : r.note !== undefined ? name(r.note) + ", " : ""}pas ${i + 1}`);
   }
   // un pas rallumé reprend ce qu'il contenait ; neuf, il prend les notes du pas joué juste avant

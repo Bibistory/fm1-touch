@@ -1,0 +1,19 @@
+/* « Relief », voir relief.js */
+.c.c.rl::before{display:none}
+.rv{--d:var(--c);position:absolute;z-index:2;inset:0;display:flex;align-items:center;justify-content:center;translate:calc(var(--nu)*100%);pointer-events:none}
+.rv.ac{--d:var(--k4)}.c.h .rv{--d:var(--ink)}
+.rv b{background:var(--d)}
+.ro{position:absolute;z-index:2;left:calc(50% - 1px);top:12%;bottom:12%;width:2px;background:#ffffff70;pointer-events:none}
+/* batterie : des ronds */
+.rv.dr{container-type:size;gap:1px}
+.rv.dr b{flex:none;aspect-ratio:1;border-radius:50%;width:min(calc(100cqw/var(--n) - 1px),calc((34cqh + 58cqh*var(--vel))),30px)}
+.rv.dr.ch b{background:conic-gradient(var(--d) calc(var(--p)*360deg),color-mix(in srgb,var(--d) 30%,#000) 0)}
+.rv.dr.fl b:first-child{width:min(7px,30cqh)}
+.rv.dr.sl::after{content:"";position:absolute;left:50%;right:0;height:3px;background:var(--d)}
+/* synthé : des gélules */
+.rv:not(.dr){inset:1px;gap:2px;align-items:stretch}.rv:not(.dr) b{flex:1;border-radius:99px;min-width:0}
+.rv.lg:not(.dr){translate:none;left:calc(1px + var(--nu)*100%);right:0}.rv.lg:not(.dr) b:last-child{border-top-right-radius:0;border-bottom-right-radius:0}
+.rv.ch:not(.dr){background:none}.rv.ch:not(.dr) b{background:linear-gradient(90deg,var(--d) calc(var(--p)*100%),color-mix(in srgb,var(--d) 30%,#000) 0)}
+.rv.fl:not(.dr) b:first-child{flex:0 0 5px}
+.rv.sl:not(.dr)::after{content:"";position:absolute;left:92%;width:18%;top:calc(50% - 1.5px);height:3px;background:var(--d)}
+.rv.cd b{background:color-mix(in srgb,var(--d) 12%,#000);box-shadow:inset 0 0 0 2px var(--d)}

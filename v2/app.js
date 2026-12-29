@@ -13,6 +13,7 @@ import { ib, ico } from "../icons.js";
 import { arpView } from "../arpview.js";
 import { buildSound } from "../sound.js";
 import { buildSeq, setTab } from "../seq.js";
+import { relief } from "./relief.js";
 import { bar, cl, drag, el, keys, makeKit } from "./kit.js";
 import { buildDeck, vizHead } from "./deck.js";
 import { buildHome } from "./home.js";
@@ -182,7 +183,7 @@ $("play").onclick = () => dev?.transport(dev.playing ? 2 : 1).catch(() => {});
 // --- les écrans
 const build = () => {
   if (view === "jeu") buildJeu(); else if (view === "son") page(); else if (view === "mix") mixTo(mixAt); else if (view === "arp") buildArp();
-  else { offAll(); paint = new Map(); const q = buildSeq(dev, { spk: tabs, col: COL, el, say, drag, fader: flat.level, pick: flat.pick, times: flat.times, level: flat.level, launch: quant }); offAll = q.off; seqUI = q; mixPaint = () => { paint.forEach((f) => f()); q.mix(); }; } sndSync();
+  else { offAll(); paint = new Map(); const q = buildSeq(dev, { spk: tabs, col: COL, el, say, drag, fader: flat.level, pick: flat.pick, times: flat.times, level: flat.level, launch: quant, mark: relief }); offAll = q.off; seqUI = q; mixPaint = () => { paint.forEach((f) => f()); q.mix(); }; } sndSync();
 };
 function mode(v) {
   guest = false;
