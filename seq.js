@@ -241,15 +241,16 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
   }
   const st = ({ detail: { t, i } }) => { if (tab > 1) return; if (roll()) { if (t === zoom) rf ||= requestAnimationFrame(() => { rf = 0; if (roll()) { if (!fing.size && lost()) lay(); else all(); marks(); latch(); sync(); } }); return; } if (i >> 4 !== mem.pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
   dev.addEventListener("step", st); dev.addEventListener("head", heads); const gl = () => { pat?.mix(); marks(); }; dev.addEventListener("glane", gl); dev.addEventListener("play", started); draw();
-  // la note que tu joues : le nom de sa voie (ou sa touche du clavier) réagit sur place. Rien sur la grille, et rien quand c'est le motif qui joue :
-  // en lecture, il faut qu'une touche du FM-1 vienne d'être enfoncée (elle peut s'annoncer juste après sa note)
+  // chaque note qui sonne : le nom de sa voie (ou sa touche du clavier) réagit sur place, la boucle comme les doigts. Rien sur la grille.
+  // finger : une touche du FM-1 vient d'être enfoncée (elle peut s'annoncer juste après sa note) ; elle seule déplace la vue d'un synthé
   const finger = () => performance.now() - (dev.ktime || -1e4) < 250;
-  function ring(t, n) { if (t !== zoom || tab > 1 || wipe || dev.mute[t]) return; if (!dev.playing || finger()) return played(t, n); setTimeout(() => { if (finger() && t === zoom && tab < 2 && !wipe && grid.isConnected) played(t, n); }, 100); }
-  function played(t, n) {
-    const kit = drum(t); if (!kit && goTo(t, n)) return; glow(kit ? lane(n) : rows.findIndex((r) => r.note === n), t, kit);
+  function ring(t, n) {
+    if (t !== zoom || tab > 1 || wipe || dev.mute[t] || !rows.length) return; const kit = drum(t), y = kit ? lane(n) : rows.findIndex((r) => r.note === n), loop = dev.playing && !finger();
+    if (kit) return glow(y, t, true, loop); if (!loop) { if (!goTo(t, n)) glow(y, t, false); return; }
+    glow(y, t, false, true); if (y < 0) setTimeout(() => { if (finger() && t === zoom && tab < 2 && !wipe && grid.isConnected) goTo(t, n); }, 100);
   }
-  function glow(y, t, kit) {
-    const e = names[y]; if (!e) return; e.an?.cancel(); const o = { duration: 380, easing: "ease-out" };
+  function glow(y, t, kit, loop) {
+    const e = names[y]; if (!e) return; e.an?.cancel(); const o = { duration: loop ? 220 : 380, easing: "ease-out" };
     e.an = kit ? e.animate([{ color: "#fff", transform: "scale(1.18)" }, { color: "#fff", offset: .4 }, { transform: "none" }], o) : e.animate([{ background: col[t] }, { background: col[t], offset: .4 }, {}], { ...o, pseudoElement: "::before" });
   }
   // jouée hors de vue, elle vient au milieu : la vue glisse jusqu'à elle. Un arpège ou une note du motif ne la font pas bouger
