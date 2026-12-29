@@ -27,6 +27,17 @@ function shape(end, n) {
   for (let k = 0; k < 96; k++) { const s = s0 + k / 48 * per, c = take(s, 64); let v = 0; if (prev) for (let i = 0; i < 64; i++) v += c[i] * prev[Math.round(i / 63 * 255)]; else for (let i = 0; i < 11; i++) v += c[i] - (i ? 0 : 3 * Math.abs(c[0])); if (v > score) { score = v; best = s; } }
   return prev = take(best, M);
 }
+// la matière d'un sample ou d'une boucle à découper, d'un bout à l'autre, sans rien de ce que la piste lui fait
+function material(m) {
+  const p = m.p.slice(), e = m.pe; for (const i of [1, 4, 5, 6, 7, 13, 14, 15, 16, 25, 26, 33, 37, 38, 43, 51, 54, 57, 60, 121]) p[i] = 0; p[2] = p[3] = 127; const slc = m.eng === 13, C = 400, buf = [];
+  if (slc) [0, 0, 0, 0, 0, 127, 127].forEach((v, i) => { p[e + 1 + i] = v; }); else [0, 0, 0, 127, 0, 0, 0].forEach((v, i) => { p[e + 1 + i] = v; });
+  snd = { ...m, id: m.id, p, fm: null, kit: null }; load(); hush(); const grab = () => { for (let i = 0; i < B; i++) buf.push(ring[(w - B + i + N) % N]); };
+  // SLICE : quatre quarts à la suite, chacun de la durée exacte ; SAMPLE : jusqu'au silence
+  if (slc) for (let j = 0, q = m.len / 4 * FS; j < 4; j++) { const s = buf.length; on(60 + j, 127); while (buf.length < Math.round(q * (j + 1)) || buf.length === s) { block(); grab(); } hush(); }
+  else { on(m.note, 127); let still = 0; while (buf.length < FS * 5 && still < FS * .15) { still = block() < .0015 ? still + B : 0; grab(); } hush(); buf.length = Math.max(B, buf.length - still); }
+  const lo = new Float32Array(C), hi = new Float32Array(C); let peak = 0; buf.forEach((v, i) => { const c = Math.floor(i * C / buf.length); lo[c] = Math.min(lo[c], v); hi[c] = Math.max(hi[c], v); peak = Math.max(peak, Math.abs(v)); });
+  snd = null; postMessage({ mat: m.key, lo, hi, peak, sec: buf.length / FS });
+}
 const post = (o) => postMessage({ ...o, id: snd.id });
 // au repos : la note est jouée d'une traite, bien plus vite qu'en vrai, et on garde le moment où elle est la plus forte
 function still() {
@@ -48,7 +59,7 @@ let next = null, busy = 0;
 onmessage = async ({ data: m }) => {
   await ready;
   if (m.k === "sound") { next = m; if (!busy) busy = setTimeout(() => { busy = 0; const ch = !snd || snd.id !== next.id; if (ch && tm) halt(); snd = { ...next, low: snd?.low }; if (tm) { dirty = true; return; } load(); still(); }, 12); return; }
-  if (!snd) return; if (m.k === "stop") { halt(); return hush(); }
+  if (m.k === "mat") { if (tm) halt(); return material(m); } if (!snd) return; if (m.k === "stop") { halt(); return hush(); }
   if (m.k === "off") { if (held.delete(m.n)) x.web_midi(0x80, m.n, 0); return; }
   if (dirty) load(); if (snd.hit) strike(m.n); else { if (!tm) hush(); held.set(m.n, 1); on(m.n, m.v); } go();
 };

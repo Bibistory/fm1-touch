@@ -2,7 +2,7 @@
 // L'état du FM-1 vu par l'app : lecture au branchement, suivi en direct, navigation, effets tenus.
 import { C, Link, ports, rd, str, u32, v14 } from "./midi.js";
 import { I, desc, get, pack, place, put, unpack } from "./fm6.js";
-import { B, BLACK, degree, E, EN, ENG_ORDER, ESYNC, EUCLID, F, FAM, FM, FX, G, LANE, NPAGES, P, PANEL_BTN, ROUTES, WHITE, detents, engOf, idsOf, isDrum, kept, laneOf, pageNo, vis } from "./skiff.js";
+import { B, BLACK, degree, E, EN, ENG_ORDER, ESYNC, EUCLID, F, FAM, FM, FX, G, LANE, NPAGES, P, PANEL_BTN, ROUTES, KIT, WHITE, detents, engOf, idsOf, isDrum, kept, laneOf, pageNo, vis } from "./skiff.js";
 import { Hist } from "./hist.js";
 const JOURNAL = "fm1-effets-tenus", SOLO = "fm1-solo";
 const BUF = new Set([0, 2, 4, 6, 11, 12, 14, 16, 21, 23]);      // les effets à mémoire : le dernier appuyé joue
@@ -11,6 +11,8 @@ const store = (o) => { try { o ? localStorage.setItem(JOURNAL, JSON.stringify(o)
 
 const M7 = [1, 2, 3, 4, 5, 6, 7].reduce((a) => Math.imul(a, 31), 1), INV = (() => { let x = 1; for (let i = 0; i < 6; i++) x = Math.imul(x, 2 - Math.imul(M7, x)); return x; })();      // 31^7 et son inverse, modulo 2^32
 
+// les réglages d'une voie du kit DRUM-X, dans l'ordre de KIT_GET
+const KDSC = [["Voie", 7], ["Wave", ["SINE", "FM", "METAL", "BELL"]], ["Filter", ["LP", "BP", "HP"]], ["Snap", ["OFF", "ON"]], ["P shape", ["DECAY", "LONG", "NOISE", "SINE"]], ["Drive", ["OFF", "ON"]], ...["A", "B"].flatMap((s) => ["Pitch", "P mod", "Decay", "Noise", "Color"].map((n) => [`${n} ${s}`, 127]))].map(([label, m]) => ({ label, unit: "", min: 0, max: Array.isArray(m) ? m.length - 1 : m, fmt: Array.isArray(m) ? F.ENUM : F.INT, names: Array.isArray(m) ? m : [] }));
 export class Device extends EventTarget {
   t = []; g = []; sel = 0; desc = new Map(); edesc = new Map(); playing = false; mute = Array(6).fill(false); staged = Array(6).fill(0); launch = 1;
   steps = Array.from({ length: 6 }, () => []); head = Array(6).fill(-1); tick = null; ver = new Map(); held = new Map(); back = new Set(); loc = null; follow = false; castFails = 0; ready = false; gone = false;
@@ -93,8 +95,8 @@ export class Device extends EventTarget {
     l?.forEach(([label, fmt, split], k) => Object.assign(this.desc.get(P.IA + k), { label, fmt, split }));
   }
   get eng() { const n = this.t[this.sel].eng, e = engOf(n); return n === 4 ? { ...e, usr: /^USR/i.test(this.edesc.get(0)?.names[this.val(E)] || "") } : e; }
-  dsc(x) { if (x === null) return null; if (x >= FM) { const p = this.fm[this.sel]; return p ? desc(x - FM, p) : null; } const d = x >= E ? this.edesc.get(x - E) : this.desc.get(x); return d && (x === 1 || x === 2 || x === 4) && this.val(126) ? { ...d, fmt: F.INT, unit: "", split: ESYNC } : d; }
-  val(x) { return x >= FM ? this.fmVal(x - FM) : x >= G && x < E ? this.g[x - G] : this.t[this.sel].p[this.id(x)]; }
+  dsc(x) { if (x === null) return null; if (x >= KIT) return this.kit ? KDSC[x - KIT] : null; if (x >= FM) { const p = this.fm[this.sel]; return p ? desc(x - FM, p) : null; } const d = x >= E ? this.edesc.get(x - E) : this.desc.get(x); return d && (x === 1 || x === 2 || x === 4) && this.val(126) ? { ...d, fmt: F.INT, unit: "", split: ESYNC } : d; }
+  val(x) { return x >= KIT ? this.kit?.[this.lane][x - KIT] ?? 0 : x >= FM ? this.fmVal(x - FM) : x >= G && x < E ? this.g[x - G] : this.t[this.sel].p[this.id(x)]; }
 
   // --- le son : moteur et preset, ou un son de l'utilisateur (slot)
   names = []; ups = []; upv = []; user = []; light = [0, 0]; goal = null; lrun = null;
@@ -164,6 +166,7 @@ export class Device extends EventTarget {
   // --- écriture
   send(t, id, v) { if (id === 135 && t >= 0) this.emit("mix"); if (t < 0) return this.link.ask(C.SET, [1, id, ...v14(v)], { key: "g" + (G + id) }).catch(() => {}); return this.link.ask(C.TPARAM, [t | (id & 128 ? 64 : 0), id & 127, ...v14(v)], { key: `p${t}:${id}` }).catch(() => {}); }
   set(x, v) {
+    if (x >= KIT) return this.kitPut(x - KIT, v);
     if (x >= FM) return this.fmSet(x - FM, v); const d = this.dsc(x); if (!d || d.max <= d.min) return;
     v = Math.max(d.min, Math.min(d.max, Math.round(v)));
     if (v === this.val(x)) return;
@@ -224,7 +227,7 @@ export class Device extends EventTarget {
   }
   opSet(v) { v = Math.max(0, Math.min(5, v)); if (v !== this.fop) { this.fop = v; this.emit("op"); } }
   // choisir un opérateur au doigt : PRESETS tourne d'autant. Position inconnue : à fond à gauche d'abord
-  async opTo(v) { const d = v - this.fop, on = this.panel && this.sure && this.loc?.page?.fm && !this.nav; this.opSet(v); if (!on) { this.fopSure = false; return; } if (!this.fopSure) return this.opSync(); if (d) { this.ours = performance.now() + 250; await this.enc(EN.PRESETS, d).catch(() => {}); } }
+  async opTo(v) { const d = v - this.fop, on = this.panel && this.sure && this.loc?.page?.fm && !this.nav; this.opSet(v); if (!on) { this.fopSure = false; return; } if (!this.fopSure) return this.opSync(); if (d) await this.spin(() => { this.ours = performance.now() + 250; return this.enc(EN.PRESETS, d); }).catch(() => {}); }
   async opSync() { if (this.fopSure || !this.panel) return; this.fopSure = true; const go = async (n) => { this.ours = performance.now() + 250; await this.enc(EN.PRESETS, n); await wait(25); }; try { await go(-8); if (this.fop) await go(this.fop); } catch { this.fopSure = false; } }
 
   // --- lecture en direct
@@ -503,6 +506,9 @@ export class Device extends EventTarget {
   // --- panneau : boutons, touches, encodeurs simulés
   mine = 0; contacts(btn, keys) { if (btn) this.mine = PANEL_BTN.reduce((m, p, i) => btn >> i & 1 ? m | 1 << p : m, 0); return this.link.ask(C.PANEL, [0, btn & 127, btn >> 7, keys & 127, keys >> 7 & 127, keys >> 14 & 127, keys >> 21 & 127], { front: true }); }
   enc(role, s) { return this.link.ask(C.PANEL, [1, role, s & 127], { retries: 0, front: true }); }
+  // tourner un potard à la place des doigts : jamais pendant qu'un bouton est tenu, le FM-1 y verrait un raccourci (EDIT + potard 1 change
+  // le moteur). go() attend de son côté que ce soit fini
+  spins = 0; async spin(f) { for (let i = 0; i < 60 && this.nav; i++) await wait(20); if (this.nav) return; this.spins++; try { await f(); await wait(12); } finally { this.spins--; } }
   // rend faux si l'appui a traîné : au-delà de 280 ms, le FM-1 y voit un bouton tenu, et ne change pas de page
   async tap(b) { const t = performance.now(); await this.contacts(1 << b, 0); await wait(30); await this.contacts(0, 0); const ok = performance.now() - t < 260; await wait(45); return ok; }
   // effets sur tout le mix : FX tenu + touches (dans l'ordre d'appui) + les potards. xy : filtre -100..100, crush 0..100 ;
@@ -546,10 +552,10 @@ export class Device extends EventTarget {
         const n = detents(f, p, this.eng); let ok = false;
         for (let i = 0; i < 6 && !ok && !(this.want && i); i++) {
           if (i) await wait(120); for (let k = 0; k < 40 && performance.now() - (this.slt || -1e4) < 150; k++) await wait(40);      // SELECT tourne encore : on attend qu'il se pose
-          this.clash = this.slip = false; this.pressed = 0; ok = await this.tap(FAM[f].btn); if (ok) ok = await this.until(() => this.pressed); if (!ok) continue;
+          while (this.spins) await wait(6); this.clash = this.slip = false; this.pressed = 0; ok = await this.tap(FAM[f].btn); if (ok) ok = await this.until(() => this.pressed); if (!ok) continue;
           await this.enc(EN.SELECT, -40); await wait(35); if (n) { await this.enc(EN.SELECT, n); await wait(35); } if (this.clash) ok = false;
         }
-        this.at({ fam: f, page: p }, ok); if (!ok) this.hr = null; this.opened = p.n; if (p.fm) await this.opSync();
+        this.at({ fam: f, page: p }, ok); if (p.w && this.wins.get(p)) { this.wins.set(p, 0); this.emit("win"); } if (!ok) this.hr = null; this.opened = p.n; if (p.fm) await this.opSync();
       }
     })().catch(() => { this.loc = null; }).finally(() => setTimeout(() => { this.nav = false; this.nt = performance.now(); if (this.slip && !this.want && this.loc?.page) this.want = [this.loc.fam, this.loc.page]; if (this.want) this.go(...this.want); }, 80));
   }
@@ -560,11 +566,11 @@ export class Device extends EventTarget {
     const ty = u32(a, 6) >>> 24, w = u32(a, 11), s = u32(a, 16) | 0;
     const fx = this.mrun || this.ms?.down || performance.now() - (this.me || -1e4) < 150;      // les effets de Punch FX passent par le bouton FX : ni page, ni réglage
     if (ty === 75) { if (fx) return; const r = w & 255; if (this.lb) { this.layer1 = true; if (this.nav) this.clash = true; }      // bouton + potard : une couche, le FM-1 ne change pas de page
-      if (this.eu) { const k = r - EN.K1; if (k >= 0 && k < 4) { this.euKnob(k, s); this.emit("knob", { k }); } return; } if (r === EN.PRESETS && this.onStep() && !this.nav) this.hop ? this.hopMoved(s) : this.stepMoved(s); if (this.loc?.page?.fm && !this.nav) { if (r === EN.PRESETS && performance.now() > (this.ours || 0)) this.opSet(this.fop + s); else if (r >= EN.K1) { this.fkt = performance.now(); this.fmLater(); } } if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT) { if (!this.nav) this.stepped(s); else if (!this.mrun) { this.clash = this.slip = true; this.slt = performance.now(); } } }
+      if (this.eu) { const k = r - EN.K1; if (k >= 0 && k < 4) { this.euKnob(k, s); this.emit("knob", { k }); } return; } if (r === EN.PRESETS && this.onStep() && !this.nav) this.hop ? this.hopMoved(s) : this.stepMoved(s); if (this.loc?.page?.fm && !this.nav) { if (r === EN.PRESETS && performance.now() > (this.ours || 0)) this.opSet(this.fop + s); else if (r >= EN.K1) { this.fkt = performance.now(); this.fmLater(); } } if (r === EN.K1 + 1 || r === EN.K1 + 2) this.hk = performance.now(); if (r === EN.K1 && !this.nav && performance.now() > (this.ours || 0)) this.picked(s); if (r === EN.PRESETS && this.loc?.page?.n === 20 && !this.nav && performance.now() > (this.ours || 0)) this.picked(Math.sign(s), r); if (r >= EN.K1 && r < 7 && this.loc?.page?.n === 20 && !this.nav) this.kitLater(); if (r !== EN.SELECT && !this.nav && !this.mrun) this.hist.knob(); if (r >= EN.K1 && r < 7) { this.kt = performance.now(); this.emit("knob", { k: r - EN.K1 }); } else if (r === EN.SELECT) { if (!this.nav) this.stepped(s); else if (!this.mrun) { this.clash = this.slip = true; this.slt = performance.now(); } } }
     if (ty === 67) return this.check(u32(a, 11));
     if (ty !== 84) return;
     const now = performance.now(), b = w & 0x3FFF, up = (this.lb || 0) & ~b, dn = b & ~(this.lb || 0); this.lb = b;
-    const k = s & 0x7FFFFFF, kn = k & ~(this.lk || 0); this.lk = k; if (kn && !b && !fx && !this.nav && this.kind() === "glane") this.gridKeys(kn); if (kn && !b && !fx) { this.ktime = performance.now(); this.struck(); clearTimeout(this.kl); this.kl = setTimeout(() => { if (this.kind() === "lane" && this.loc.page.n === 21 && this.ktime > 0 && !this.nav) this.laneAbs(); }, 150); }
+    const k = s & 0x7FFFFFF, kn = k & ~(this.lk || 0); this.lk = k; if (kn && !b && !fx && !this.nav && this.kind() === "glane") this.gridKeys(kn); if (kn && !b && !fx) { this.ktime = performance.now(); this.struck(); clearTimeout(this.kl); this.kl = setTimeout(() => { if (this.kind() === "lane" && this.loc.page.n >= 20 && this.ktime > 0 && !this.nav) this.laneAbs(); }, 150); }
     // FX tenu sur le FM-1 (sa couche d'effets) : l'écran Punch FX le temps qu'il est tenu, et les touches enfoncées
     const fxb = 1 << PANEL_BTN[B.FX]; if (dn & fxb && b === fxb && !fx && !this.nav) { clearTimeout(this.fxt); this.fxt = setTimeout(() => { if (!this.nav && !this.mrun && !this.gone) { this.fxh = true; this.emit("fxhold", { on: true, keys: this.lk }); } }, 290); }
     if (!(b & fxb)) { clearTimeout(this.fxt); if (this.fxh) { this.fxh = false; this.emit("fxhold", { on: false, keys: 0 }); } } else if (this.fxh && !fx) this.emit("fxhold", { on: true, keys: k });
@@ -602,12 +608,23 @@ export class Device extends EventTarget {
     let past = false; this.st = performance.now(); this.opened = null;
     const f = this.loc?.fam; if (!f || !FAM[f]) return; const v = vis(f, this.eng), d = Math.sign(s); let i = v.indexOf(this.loc.page);
     for (let n = Math.abs(s); n; n--) {                 // une page à fenêtres les fait défiler avant de laisser la place
-      const w = (this.wins.get(v[i]) || 0) + d; if (v[i]?.w && w >= 0 && w < v[i].w) { this.wins.set(v[i], w); continue; }
+      const w = (this.wins.get(v[i]) || 0) + d; if (v[i]?.w && w >= 0 && w < v[i].w) { this.wins.set(v[i], w); this.emit("win"); continue; }
       if (!v[i + d]) { past = true; break; } i += d; if (v[i].w) this.wins.set(v[i], d > 0 ? 0 : v[i].w - 1);
     }
     if (v[i] !== this.loc.page && v[i]) { this.at({ fam: f, page: v[i] }, this.sure && this.hr !== null); this.emit("goto", this.loc); if (v[i].fm) this.opSync(); }
     if (past) this.emit("past", { f, d });
   }
+
+  // la fenêtre w de la page p, au doigt : SELECT tourne d'autant
+  winTo(p, w) { const d = w - (this.wins.get(p) || 0); if (!d || !this.panel || this.nav || this.loc?.page !== p) return; this.wins.set(p, w); this.spin(() => this.enc(EN.SELECT, d)).catch(() => {}); this.emit("win"); }
+  // --- le kit de DRUM-X, un pour tout le projet. Le FM-1 n'annonce pas ses changements : relu après un potard
+  kit = null; ka = -1e4; kq = null;
+  async readKit() { const l = []; for (let i = 0; i < 8; i++) l.push([...await this.link.ask(74, [i], { key: "kit" + i })].slice(0, 16)); this.kit = l; this.emit("kit"); }
+  kitPut(i, v) { const l = this.lane, k = this.kit?.[l]; if (!k) return; const d = KDSC[i]; k[i] = Math.max(d.min, Math.min(d.max, Math.round(v))); this.ka = performance.now(); this.emit("kit"); return this.link.ask(75, k, { key: "kitp" + l }).catch(() => {}); }
+  kitLater() { this.kq ||= setTimeout(async () => { this.kq = null; if (performance.now() - this.ka < 300 || !this.kit) return; const l = this.lane; try { this.kit[l] = [...await this.link.ask(74, [l], { key: "kit" + l })].slice(0, 16); this.emit("kit"); } catch { /* câble */ } }, 60); }
+  // --- SLICES : la tranche que tient le potard 1 (la dernière place est END). slN : combien il y en a, dit par le dessin
+  slice = 0; slN = 16; slSet(v) { v = Math.max(0, Math.min(this.slN, v)); if (v !== this.slice) { this.slice = v; this.emit("slice"); } }
+  async sliceTo(v) { this.slSet(v); if (!this.panel || this.nav || this.loc?.page?.n !== 22) return; await this.spin(async () => { await this.enc(EN.K1, -40); await wait(6); if (this.slice) await this.enc(EN.K1, this.slice); }).catch(() => {}); }
 
   // --- la page, confirmée par le FM-1. Une fois par seconde, le miroir d'écran envoie une empreinte (cast.c cast_hash) :
   // (piste | page << 4 | accueil << 12 | menu << 14 | couche << 16 | pas << 24) * 31^7 + le reste, qui ne dépend que de la
@@ -681,8 +698,9 @@ export class Device extends EventTarget {
   // --- la voie (Voies, Mix voies) et la liaison (MOD) que le potard 1 choisit
   // glane : la voie de la grille (NOTES). Sur DRUM, c'est la même que celle de LANES
   lane = 0; route = 0; glane = 0; gsure = false;
-  kind() { const n = this.loc?.page?.n; return n === 42 && [10, 14].includes(this.t[this.sel].eng) ? "glane" : n === 4 ? "route" : n === 19 || n === 21 ? "lane" : null; }
-  picked(s) { const k = this.kind(); if (k) this.pickSet(k, k === "lane" ? this.lane + s : this[k] + Math.sign(s)); }
+  kind() { const n = this.loc?.page?.n; return n === 42 && [10, 14].includes(this.t[this.sel].eng) ? "glane" : n === 4 ? "route" : n === 19 || n === 20 || n === 21 ? "lane" : null; }
+  // sur SOUND, la voie est au potard PRESETS ; le potard 1 y règle le son
+  picked(s, r = EN.K1) { const n = this.loc?.page?.n, k = this.kind(); if (n === 22) return this.slSet(this.slice + s); if ((n === 20) !== (r === EN.PRESETS)) return; if (k) this.pickSet(k, k === "lane" ? this.lane + s : this[k] + Math.sign(s)); }
   pickSet(k, v) { v = Math.max(0, Math.min(k === "route" ? ROUTES.length - 1 : 7, v)); if (v !== this[k]) { this[k] = v; const o = k === "lane" ? "glane" : "lane"; if (k !== "route" && this.t[this.sel].eng === 10) this[o] = v; this.emit(k === "glane" ? "glane" : "page"); } }
   // le FM-1 change un réglage d'une autre voie ou liaison que celle affichée : c'est la sienne qui compte
   pickSeen(x) {
@@ -704,7 +722,7 @@ export class Device extends EventTarget {
   lsure = {}; lwant = false; note = [-1, -1e4]; ktime = -1e4;
   async laneAbs() {
     this.lwant = true; if (this.lrunning) return; this.lrunning = true;
-    try { while (this.lwant && !this.gone) { this.lwant = false; for (let i = 0; i < 40 && (this.nav || !this.sure); i++) await wait(30); if (this.nav || !this.sure || this.kind() !== "lane" || !this.panel) break; const v = this.lane; this.ours = performance.now() + 400; await this.enc(EN.K1, -8); await wait(6); if (v) await this.enc(EN.K1, v); this.lsure[this.t[this.sel].eng] = true; await wait(30); } } catch { /* câble */ } finally { this.lrunning = false; }
+    try { while (this.lwant && !this.gone) { this.lwant = false; await wait(0); for (let i = 0; i < 40 && (this.nav || !this.sure); i++) await wait(30); if (this.nav || !this.sure || this.kind() !== "lane" || !this.panel) break; const v = this.lane; this.ours = performance.now() + 400; await this.spin(async () => { if (this.loc?.page?.n === 20) { for (let i = 0; i < 7; i++) { await this.enc(EN.PRESETS, -1); await wait(6); } for (let i = 0; i < v; i++) { await this.enc(EN.PRESETS, 1); await wait(6); } } else { await this.enc(EN.K1, -8); await wait(6); if (v) await this.enc(EN.K1, v); } }); this.lsure[this.t[this.sel].eng] = true; await wait(30); } } catch { /* câble */ } finally { this.lrunning = false; }
   }
   laneOnce() { if (this.kind() === "lane" && !this.lsure[this.t[this.sel].eng]) this.laneAbs(); }
   // une touche du clavier choisit la voie qu'elle joue, si le FM-1 envoie ses notes en MIDI. Mix voies le fait seul, Voies non.
@@ -718,10 +736,10 @@ export class Device extends EventTarget {
     const per = [24, 12, 6, 3, 8, 4, 48, 96, 192, 384][this.t[t].p[P.ARATE]] / 24 * 60000 / this.g[0]; if (now - h.at < 12 && h.g.length) { if (!h.g.at(-1).includes(n)) h.g.at(-1).push(n); } else { if (now - h.at > Math.max(1200, per * 4)) { h.g = []; h.known = null; } h.g.push([n]); if (h.g.length > 72) h.g.shift(); }
     h.at = now; this.emit("heard", { t, n });
   }
-  struck() { const now = performance.now(); if (this.nav || this.kind() !== "lane" || now - this.note[1] > 120 || now - this.ktime > 120) return; const l = laneOf(this.note[0]); this.ktime = -1e4; if (l === this.lane) return; this.pickSet("lane", l); if (this.loc.page.n === 19) this.laneAbs(); }
+  struck() { const now = performance.now(); if (this.loc?.page?.n === 22 && !this.nav && now - this.note[1] < 120 && now - this.ktime < 120) { const n = this.slN || 1, p = this.t[this.sel].p, j = (this.note[0] - 60 - p[P.ROOT] + p[this.pe + 2]) % n; this.ktime = -1e4; return this.slSet(j < 0 ? j + n : j); } if (this.nav || this.kind() !== "lane" || now - this.note[1] > 120 || now - this.ktime > 120) return; const l = laneOf(this.note[0]); this.ktime = -1e4; if (l === this.lane) return; this.pickSet("lane", l); if (this.loc.page.n === 19) this.laneAbs(); }
   async pickTo(k, v) {
     let d = v - this[k]; const on = this.panel && this.sure && this.kind() === k && !this.nav; this.pickSet(k, v); if (k === "lane") return on ? this.laneAbs() : void (this.lsure[this.t[this.sel].eng] = false); if (k === "glane" && !on) this.gsure = false; if (!on || !d && (k !== "glane" || this.gsure)) return;
-    const one = async (n) => { this.ours = performance.now() + 250; await this.enc(EN.K1, n).catch(() => {}); };
+    const one = (n) => this.spin(() => { this.ours = performance.now() + 250; return this.enc(EN.K1, n); }).catch(() => {});
     if (k === "glane" && !this.gsure) { this.gsure = true; for (let i = 0; i < 7; i++) { await one(-1); await wait(20); } d = v; }      // sa voie de départ est inconnue : repartir de la première
     for (; d; d -= Math.sign(d)) { await one(Math.sign(d)); await wait(30); }
   }

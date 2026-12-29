@@ -4,9 +4,10 @@
 import { BEATS } from "../deck.js";
 import { algPic, buildFm } from "../fm.js";
 import { I, RATIOS } from "../fm6.js";
-import { E, F, FM, G, LDEST, P, ROUTES, freeRoutes, idsOf, isKit, pageName, show } from "../skiff.js";
+import { E, F, FM, G, KIT, LDEST, P, ROUTES, freeRoutes, idsOf, isKit, kitIds, pageName, show } from "../skiff.js";
 import { LFO_HZ_X100, TIME_MS_X10 } from "../tables.js";
 import { buildViz } from "../viz.js";
+import { engViz, sliceName } from "./engviz.js";
 import { buildWave, waveSync } from "./wave.js";
 import { bar, cl, drag, el, keys, reach } from "./kit.js";
 const DMODE = G + 27, LANES = ["Kick", "Snare", "Clap", "Cl hat", "Op hat", "Tom", "Rim", "Bell"], SENDS = [P.DIST, P.CHOR, P.DLY, P.REV];
@@ -18,48 +19,62 @@ const last = {}, dry = {}, amt = {}, K = ["#a97cff", "#ff5fae", "#ffd21f", "#ff7
 const LW = [(p) => Math.sin(p * 2 * Math.PI), (p) => { const x = (p % 1) * 4; return x < 2 ? x - 1 : 3 - x; }, (p) => (p % 1) * 2 - 1, (p) => p % 1 < .5 ? 1 : -1, (p) => { const x = Math.sin((Math.floor(p) + 1) * 78.233) * 43758.5; return (x - Math.floor(x)) * 2 - 1; }];
 const svg = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path/></svg>', wave = (w) => { let s = ""; for (let i = 0; i <= 60; i++) s += `${i ? "L" : "M"}${(i / .6).toFixed(1)} ${(50 - LW[w](Math.min(i / 60, .9999)) * 40).toFixed(1)}`; return s; };
 const FW = ["M0 85L50 15L100 85", "M0 15L100 85V15", "M0 85L100 15V85", "M0 85V15H50V85H100V15", "M0 50C18 0 32 0 50 50S82 100 100 50", "M0 60H20V20H40V80H60V35H80V65H100"];
-const HINT = { 20: "le son de chaque voie du kit", 22: "où la boucle est découpée", 23: "le niveau de chaque sample" };
+const HINT = { 23: "le niveau de chaque sample" };
+// Engine : les pages vont deux par deux, l'une au-dessus de l'autre. Celle que tient le FM-1 est vive ; l'autre se règle au doigt sans l'ouvrir
+const DUO = [[15, 16], [19, 21], [29, 30]], GDUO = [["to", "al"], ["en"], ["ke"], ["pi"], ["lf"]];
+function mates(pages, q, w) {
+  if (q.n === 20) return (w < 2 ? [0, 1] : [2, 3]).map((i) => ({ q, w: i })); const g = GDUO.find((l) => l.includes(q.g)), n = DUO.find((l) => l.includes(q.n));
+  const l = g ? pages.filter((p) => g.includes(p.g)) : n ? pages.filter((p) => n.includes(p.n)) : [q]; return l.map((p) => ({ q: p }));
+}
 
 export let vizHead = () => {};
 export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
   const { level, pick, times, wheel, long, norm } = kit, set = (x, v) => { dev.set(x, v); paint.get(x)?.(); }, tie = (x, f) => { const o = paint.get(x); paint.set(x, () => { o?.(); f(); }); f(); };
   const txt = (x) => show(dev.dsc(x), dev.val(x)).join(" ").trim(), v = (x) => dev.val(x), t = dev.sel, q = cur, ids = idsOf(q, dev), offs = [];
-  const D = el("div", "deck"), L = el("div", "tabs"), R = el("div", "stage"), A = el("section", "side"), Z = el("section", "four"); D.append(L, R); R.append(A, Z); root.append(D); vizHead = () => {};
-  const fm6 = pages.some((p) => p.fm), edit = pages[0].n === 15, scl = pages[0].t === "Gamme", fx = pages[0].t === "Mix"; Z.setAttribute("aria-label", `Page ${q.t} du FM-1`);
+  const D = el("div", "deck"), L = el("div", "tabs"), R = el("div", "stage"), A = el("section", "side"), win = q.w ? dev.wins.get(q) || 0 : 0, halves = pages[0].n === 15 ? mates(pages, q, win) : [{ q }], duo = halves.length > 1, Q = duo ? el("div", "pair") : null, sig = {}; const zs = halves.map((h) => { const z = el("section", "four"); z.setAttribute("aria-label", `Page ${h.q.t} du FM-1`); z.classList.toggle("act", h.q === q && (h.w ?? win) === win); return z; }), Z = zs.find((z) => z.classList.contains("act")) || zs[0];
+  D.append(L, R); R.append(A, Q ?? Z); Q?.append(...zs); root.append(D); vizHead = () => {};
+  const fm6 = pages.some((p) => p.fm), edit = pages[0].n === 15, scl = pages[0].t === "Gamme", fx = pages[0].t === "Mix"; 
   const marks = (x, d) => SENDS.includes(x) ? [["", 32], ["", 64], ["", 95]] : x === P.STRUM ? [20, 40, 80].map((n) => [String(n), n]) : d.split || d.fmt === F.INT ? []
     : d.fmt === F.BIPCT ? [["", -32], ["0", 0], ["", 32]] : d.fmt === F.ST16 ? [["−6", 32], ["0", 64], ["+6", 96]] : d.fmt === F.SEMI ? [["−12", -12], ["0", 0], ["+7", 7], ["+12", 12]] : d.fmt === F.SHAPE ? [["LP", 0], ["BP", 64], ["HP", 127]] : d.fmt === F.PCT ? undefined : [];
   const shapes = (e, paths, names) => e.querySelectorAll("button").forEach((b, i) => { b.classList.add("wv"); b.setAttribute("aria-label", names[i]); b.innerHTML = svg + `<span>${names[i]}</span>`; b.querySelector("path").setAttribute("d", paths[i]); });
-  const list = (label, names, get, choose) => { const e = el("div", "pick", `<b>${label}</b><div></div>`); e.style.setProperty("--n", 1); names.forEach((n, i) => { const b = el("button", "", n); b.setAttribute("aria-pressed", get() === i); b.onclick = () => choose(i); e.lastChild.append(b); }); Z.append(e); return e; };
+  const list = (Z, label, names, get, choose) => { const e = el("div", "pick", `<b>${label}</b><div></div>`); e.style.setProperty("--n", 1); names.forEach((n, i) => { const b = el("button", "", n); b.setAttribute("aria-pressed", get() === i); b.onclick = () => choose(i); e.lastChild.append(b); }); Z.append(e); return e; };
 
   // --- MOD : d'où, vers quoi. Les sept premières liaisons sont fixes, seule leur dose se règle
   const dst = () => dev.dsc(50).names.map((n) => /^E[1-8]$/.test(n) ? dev.dsc(E + +n[1] - 1)?.label || n : n);
   const rt = (r) => { const a = ROUTES[r], p = dev.t[t].p; return a.length > 1 ? [a[0], a[1], a[2]] : [dev.dsc(a[0]).names[p[a[0]]], dst()[p[a[0] + 1]], a[0] + 2]; };
-  const fixed = (label, val) => Z.append(el("div", "wh fix", `<b>${label}</b><small>fixe</small><div><button class="it" disabled>${val}</button></div>`));
+  const fixed = (Z, label, val) => Z.append(el("div", "wh fix", `<b>${label}</b><small>fixe</small><div><button class="it" disabled>${val}</button></div>`));
 
   // --- les quatre cases
-  const card = (x, k) => {
+  const lanePick = (Z) => { const e = wheel(Z, "Voie", { n: 8, get: () => dev.lane, set: (i) => dev.pickTo("lane", i).catch(() => {}), name: (i) => LANES[i] }); return e; };
+  const card = (Z, q, x, k) => {
     const d = x === null ? null : dev.dsc(x), kitPage = q.n === 19 || q.n === 21;
-    if (kitPage && !k) return list("Voie", LANES, () => dev.lane, (i) => dev.pickTo("lane", i).catch(() => {})); if (kitPage && x !== null) return level(Z, x, marks(x, d), ["", "Level", q.n === 19 ? "Tune" : "Pan", "Decay"][k]);
+    // SLICES : le potard 1 choisit la tranche ; les trois autres ne servent qu'à retoucher un sample à soi, sur le FM-1
+    if (q.n === 22) { if (!k) { const e = wheel(Z, "Slice", { n: dev.slN + 1, get: () => dev.slice, set: (i) => dev.sliceTo(i), name: (i) => sliceName(dev, i) }); sig.slice = e.own; return e; } if (k === 1) Z.append(el("p", "own3", "Pos, Split et Join servent à déplacer les tranches de tes propres samples. Ça se fait sur le FM-1.")); return; }
+    if (kitPage && !k && duo) return lanePick(Z);
+    if (kitPage && !k) return list(Z, "Voie", LANES, () => dev.lane, (i) => dev.pickTo("lane", i).catch(() => {})); if (kitPage && x !== null) return level(Z, x, marks(x, d), ["", "Level", q.n === 19 ? "Tune" : "Pan", "Decay"][k]);
     if (q.n === 4) {
       if (!k) return wheel(Z, "Liaison", { n: 11, get: () => dev.route, set: (i) => dev.pickTo("route", i).catch(() => {}), name: (i) => String(i + 1) });
-      if (k < 3 && x === null) return fixed(["", "Source", "Dest"][k], rt(dev.route)[k - 1]);
+      if (k < 3 && x === null) return fixed(Z, ["", "Source", "Dest"][k], rt(dev.route)[k - 1]);
       return k < 3 ? long(Z, x, k === 1 ? 4 : 6, R, { label: ["", "Source", "Dest"][k], names: k === 2 ? dst() : undefined }) : level(Z, x, undefined, "Amount");
     }
     if (!d || d.max <= d.min) return Z.append(el("div", "nil"));
     if (q.fm) {
       const i = x - FM; if (i < 126 && i % 21 === I.FC) return long(Z, x, 8, R, { names: RATIOS }); if (i === I.AL) return long(Z, x, 8, R);
-      if (d.names.length) { const e = pick(Z, x, 1); if (d.names.length === 6) shapes(e, FW, d.names); return e; } return level(Z, x, d.marks);
+      if (d.names.length) { if (duo && d.names.length > 4) return long(Z, x, 6, R); const e = pick(Z, x, 1); if (duo && d.names.length > 2) e.style.setProperty("--n", 2); if (d.names.length === 6) shapes(e, FW, d.names); return e; } return level(Z, x, d.marks);
     }
     if (fm6 && x === E) return long(Z, x, 8, R, { names: ["PATCH", ...Array.from({ length: 32 }, (_, i) => String(i + 1))], dress: (o) => o.querySelectorAll("button").forEach((b, i) => { b.classList.add("ap"); if (i) b.innerHTML = `<span>${i}</span>${algPic(i - 1, { mini: 1 })}`; }) });
     if (x === 10) { const e = pick(Z, x, 1, WN); shapes(e, [0, 1, 2, 3].map((w) => wave(w)).concat("M0 60H20V20H40V80H60V35H80V65H100"), WN); return e; }
+    // une demi-hauteur : au-delà de quatre mots, la liste défile
+    if (duo && !d.names.length && d.fmt === F.ENUM) return level(Z, x, []); if (duo && d.names.length > 4) return long(Z, x, 5, R); if (duo && d.names.length) { const e = pick(Z, x, 1); e.style.setProperty("--n", d.names.length > 2 ? 2 : 1); return e; }
     if (x === 117) return times(Z, x, LS, 3); if (x === G + 4) return times(Z, x, DTIME, 3); if (x === P.SLRATE) return times(Z, x, SLDIV, 3);
     if (x === 11) return level(Z, x, [["0°", 0], ["90°", 32], ["180°", 64], ["270°", 96]]); if (x === 25) return long(Z, x, 4, R, { names: NOTE });
     if (x === P.ITYPE || x === 26 || x === 81 || x === 82 || x === P.SLPAT) return long(Z, x, 5, R);
-    if (d.fmt === F.ENUM) return d.names.length > 8 ? long(Z, x, 5, R) : pick(Z, x, 1); return level(Z, x, marks(x, d));
+    if (d.fmt === F.ENUM) return d.names.length > 8 ? long(Z, x, 5, R) : pick(Z, x, 1); return level(Z, x, marks(x, d), q.n === 20 && x < KIT ? "Level" : undefined);
   };
-  if (q.unit) { Z.className = "unit"; Z.append(el("p", "", `<b>${q.t}</b>Page ouverte sur le FM-1 : ${HINT[q.n]}. Ses valeurs se lisent sur son écran, l'app ne les reçoit pas encore.`)); }
-  else ids.forEach((x, k) => { const n = Z.children.length; card(x, k); if (Z.children.length > n) Z.lastChild.dataset.k = k; });
-  if (q.n === 19 || q.n === 21) dev.laneOnce();
+  if (q.n === 23) { Z.className = "unit"; Z.append(el("p", "", `<b>${q.t}</b>Page ouverte sur le FM-1 : ${HINT[q.n]}. Ses valeurs se lisent sur son écran, l'app ne les reçoit pas encore.`)); }
+  // le même réglage peut être sur les deux moitiés : les deux se repeignent
+  else halves.forEach((h, i) => { const z = zs[i]; (h.w === undefined ? idsOf(h.q, dev) : kitIds(h.w, dev.lane)).forEach((x, k) => { const n = z.children.length, was = x === null ? null : paint.get(x); card(z, h.q, x, k); if (was) { const f = paint.get(x); if (f !== was) paint.set(x, () => { was(); f(); }); } if (z.children.length > n && z === Z) z.lastChild.dataset.k = k; }); });
+  if (q.n > 18 && q.n < 22) dev.laneOnce();
   const T = Z.children; if (q.t === "Insert" && !v(P.ITYPE)) [...T].slice(1).forEach((e) => e.classList.add("out")); if (q.t === "Slicer") tie(P.SLCR, () => [...T].slice(1).forEach((e) => e.classList.toggle("out", !v(P.SLCR))));
 
   // --- à gauche : le dessin, et l'interrupteur de la page au-dessus
@@ -92,8 +107,9 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
     if (fx) reach(Z, ids.map((x) => kit.dead(x) ? null : x));
     for (const x of scl ? [P.VOICE, P.AMODE] : [DMODE, G + 7]) if (dev.dsc(x) && !paint.has(x)) paint.set(x, () => {}); paint.forEach((f, x) => paint.set(x, () => { f(); vz.f(); })); vizHead = vz.f; vz.to(pages.indexOf(q) + 1);
   } else if (q.env) envelope(); else if (q.t === "LFO" || q.t === "LFO 2") scope(); else if (q.n === 4) routes();
-  else if (fm6 && q.n < 19) { const g = q.g || null, f = buildFm(A, { dev, el, drag, paint, g, active: () => q, open: (n, same) => { const p = pages.find((y) => y.t === n); if (!same || p !== q) open(p); } }); D.classList.add("fm"); offs.push(f); if (!g) { A.querySelector(".fms").classList.add("top"); buildWave(A, dev, el); } }
-  else buildWave(A, dev, el, q.n === 19 || q.n === 21);
+  else if (edit && engViz(A, { dev, tie, q, on: (n, f) => { const o = sig[n]; sig[n] = () => { o?.(); f(); }; } })) { /* le dessin du FM-1 */ }
+  else if (fm6 && q.n < 19) { const g = q.g || null, f = buildFm(A, { dev, el, drag, paint, g, active: () => q, open: (n, same) => { const p = pages.find((y) => y.t === n); if (!same || p !== q) open(p); } }); D.classList.add("fm"); offs.push(f); if (!g) { A.querySelector(".fms").classList.add("top"); } }
+  else if (q.n !== 23) buildWave(A, dev, el, false);
 
   function envelope() {
     const goes = el("p", "goes"), cv = el("canvas"); A.append(goes, cv); const x = cv.getContext("2d"); let raf = 0;
@@ -128,7 +144,7 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
     A.classList.add("routes"); ROUTES.forEach((_, r) => { const b = el("button"); b.setAttribute("aria-pressed", dev.route === r); b.onclick = () => dev.pickTo("route", r).catch(() => {}); A.append(b); const x = rt(r)[2], f = () => { const [s, d] = rt(r), on = v(x) && s !== "OFF" && d !== "OFF"; b.innerHTML = `<span>${s === "OFF" && d === "OFF" ? `${r + 1} libre` : `${s} → ${d}`}</span><b>${on ? txt(x) : ""}</b>`; b.classList.toggle("dim", !on); }; for (const y of ROUTES[r].length > 1 ? [x] : [x - 2, x - 1, x]) tie(y, f); });
   }
 
-  if (edit) for (const x of ids) if (x !== null) tie(x, waveSync);
+  if (edit) for (const x of [...paint.keys()]) tie(x, waveSync);
 
   // --- les pages, dans l'ordre de SELECT. Le point : cet effet s'entend
   const grp = (p) => p.n < 17 ? "ma" : p.g || "vo", tab = (n, p, f) => { const b = el("button", "", `<span>${n}</span>`); b.setAttribute("aria-pressed", p); b.onclick = f; L.append(b); return b; };
@@ -136,9 +152,10 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
     // deux fenêtres du FM-1 sous le même nom : un second appui passe à l'autre
     const l = pages.filter((p) => grp(p) === k), i = l.indexOf(q), b = tab(n, i >= 0, () => open(l[(i + 1) % l.length])); if (l.length > 1) b.append(el("em", "", l.map((_, j) => `<i class="${j === i ? "on" : ""}"></i>`).join("")));
   } else for (const p of pages) {
+    if (p.w) { const o = p === q, b = tab(p.t, o, () => o ? dev.winTo(p, (win + 1) % p.w) : open(p)); b.append(el("em", "", Array.from({ length: p.w }, (_, j) => `<i class="${o && j === win ? "on" : ""}"></i>`).join(""))); continue; }
     const name = p.n === 21 && pages.some((y) => y.n === 19) ? "Pan" : p.n === 19 ? "Tune" : edit ? pageName(p, dev.t[t].eng) : p.t, low = /^[A-Z]{4,}$/.test(name) ? name[0] + name.slice(1).toLowerCase() : name, b = tab(low, p === q, () => open(p)), s = SW[p.t];
     if (s && (fx || scl)) tie(s[0], () => b.classList.toggle("live", !!v(s[0])));
   }
   // une seule page affichée : rester si c'est elle, sinon tout refaire
-  return { frame: (p) => { if (p !== q) return false; offs.forEach((f) => f()); return true; } };
+  return { nokit: q.n === 20 && !dev.kit, kit: () => sig.kit?.(), slice: () => sig.slice?.(), note: () => sig.note?.(), frame: (p) => { if (p !== q || win !== (q.w ? dev.wins.get(q) || 0 : 0)) return false; offs.forEach((f) => f()); return true; } };
 }

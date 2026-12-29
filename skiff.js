@@ -6,6 +6,7 @@ export const F = { INT: 0, PCT: 1, BIPCT: 2, TIME: 3, HZ: 4, CUT: 5, DB: 6, SEMI
 export const G = 1000;                      // un id global g s'écrit G + g
 export const FM = 3000;                     // un octet n du patch FM6 s'écrit FM + n (fm6.js)
 export const E = 2000;                      // un paramètre moteur n s'écrit E + n
+export const KIT = 4000;                    // un octet n d'une voie du kit DRUM-X s'écrit KIT + n (KIT_GET : voie, onde, filtre, snap, pmod, drive, 5 de A, 5 de B)
 export const P = { LEVEL: 0, DIST: 33, CHOR: 34, DLY: 35, REV: 36, PAN: 39, MUTE: 40, STRUM: 138, ROOT: 25, SCALE: 26, SLEN: 29, SDIV: 30, SSWING: 31, SGATE: 32, AMODE: 17, ARATE: 18, AOCT: 19, AGATE: 20, ASWING: 21, APROB: 22, AHOLD: 23, AORDER: 24, GLIDE: 38, VOICE: 37, DIR: 91, SLCR: 45, SLPAT: 46, SLRATE: 47, SLDEPTH: 48, ITYPE: 121, IA: 122, IB: 123, IC: 124, IMIX: 125 };
 export const B = { FX: 0, SCL: 1, ENV: 2, LFO: 3, EDIT: 4, GLO: 5, HOME: 6, SAVE: 7, ARP: 8, SEQ: 9, OCTDN: 12, OCTUP: 13 };
 export const PANEL_BTN = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 1];   // étiquette -> bouton matriciel (panel.c)
@@ -32,6 +33,8 @@ export const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stro
 // unit : l'app la suit mais ne sait pas en lire les valeurs
 const mel = (e) => !e.oneshot, env = (e) => !e.oneshot && !e.ownenv, NONE = [null, null, null, null];
 export const LANE = { lvl: 83, tune: 101, decay: 109, pan: 127 };
+// les quatre fenêtres de SOUND (ui_dx.c DX_WIN)
+const KWIN = [[6, 11, 7, 12], [8, 13, 9, 14], [10, 15, null, 5], [1, 2, 3, 4]]; export const kitIds = (w, lane) => KWIN[w].map((i) => i === null ? LANE.lvl + lane : KIT + i);
 export const ROUTES = [["LFO", "PITCH", 13], ["LFO", "CUT", 14], ["LFO", "SHP", 15], ["LFO", "AMP", 16], ["ENV", "PITCH", 6], ["ENV", "CUT", 5], ["ENV", "SHP", 7], [49], [52], [55], [58]];
 // les dix fenêtres d'OPERATOR (17) et ALL OPS (18), que SELECT traverse une à une : une page chacune ici. g : ce qui partage un écran
 const FMT = [["Tone", "to"], ["Env 1", "en"], ["Env 2", "en"], ["Keys", "ke"], ["Touch", "ke"], ["Algo", "al"], ["Pitch 1", "pi"], ["Pitch 2", "pi"], ["LFO FM", "lf"], ["Depth", "lf"]];
@@ -46,7 +49,7 @@ export const FAM = {
   SCL: { btn: B.SCL, pages: [{ t: "Gamme", n: 12, ids: [25, 26, 27, 28], on: mel }, { t: "Accord", n: 13, ids: [81, 82, 138, 139], on: mel }, { t: "Follow", n: 14, ids: [135, 136, 137, null], on: mel }] },
   EDIT: { btn: B.EDIT, pages: [{ t: "Engine 1", n: 15, ids: [E, E + 1, E + 2, E + 3] }, { t: "Engine 2", n: 16, ids: [E + 4, E + 5, E + 6, E + 7] },
     ...fmPages,
-    { t: "Voies", n: 19, ids: NONE, dyn: (d) => [null, LANE.lvl + d.lane, LANE.tune + d.lane, LANE.decay + d.lane], on: (e) => e.lanes === 2 }, { t: "Son", n: 20, w: 4, ids: NONE, unit: 1, on: (e) => e.sheet },
+    { t: "Voies", n: 19, ids: NONE, dyn: (d) => [null, LANE.lvl + d.lane, LANE.tune + d.lane, LANE.decay + d.lane], on: (e) => e.lanes === 2 }, { t: "Son", n: 20, w: 4, ids: NONE, unit: 1, dyn(d) { return kitIds(d.wins.get(this) || 0, d.lane); }, on: (e) => e.sheet },
     { t: "Mix voies", n: 21, ids: NONE, dyn: (d) => [null, LANE.lvl + d.lane, LANE.pan + d.lane, null], on: (e) => e.lanes }, { t: "Tranches", n: 22, ids: NONE, unit: 1, on: (e) => e.slices }, { t: "Samples", n: 23, ids: NONE, unit: 1, on: (e) => e.usr },
     { t: "Voix", n: 29, ids: [37, 38, 41, 42], on: mel }, { t: "Voix 2", n: 30, ids: [43, 44, 120, null], on: mel }] },
   ARP: { btn: B.ARP, pages: [{ t: "Arp", n: 40, ids: [17, 18, 19, 20] }, { t: "Arp 2", n: 41, ids: [21, 22, 23, 24] }] },

@@ -1,25 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Engine, à gauche des potards : la forme du son de la piste, calculée par twin.js. Vive quand une note sonne, estompée au repos.
 // Une batterie montre le coup entier, de l'attaque à la fin ; un synthé, quelques périodes de l'onde.
-import { COL, LNOTE, P, engOf, isKit, laneOf } from "../skiff.js";
+import { COL, E, LNOTE, P, engOf, isKit, laneOf } from "../skiff.js";
 import { pack } from "../fm6.js";
-const NN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], LANES = ["Kick", "Snare", "Clap", "Cl hat", "Op hat", "Tom", "Rim", "Bell"], kits = [], lastN = [], down = new Set();
-let W = null, dev, box, cv, cap, sub, raf = 0, img = null, tmr = 0, lane = false, was = "", quiet = true;
+const NN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], LANES = ["Kick", "Snare", "Clap", "Cl hat", "Op hat", "Tom", "Rim", "Bell"], mats = new Map(), lastN = [], down = new Set();
+let want = null, W = null, dev, box, cv, cap, sub, raf = 0, img = null, tmr = 0, lane = false, was = "", quiet = true;
 const live = () => !!cv?.isConnected, kitOf = () => isKit(dev.t[dev.sel].eng), name = (n) => NN[n % 12] + (Math.floor(n / 12) - 1);
 const send = (m) => { W ??= start(); W?.postMessage(m); };
-function start() { try { const k = new Worker(new URL("./twin.js", import.meta.url), { type: "module" }); k.onmessage = ({ data }) => { if (!live() || data.id !== key()) return; img = data; raf ||= requestAnimationFrame(draw); }; k.onerror = () => { if (live()) sub.textContent = "indisponible"; }; return k; } catch { return null; } }
+function start() { try { const k = new Worker(new URL("./twin.js", import.meta.url), { type: "module" }); k.onmessage = ({ data }) => { if (data.mat) { mats.set(data.mat, data); if (data.mat === want?.[0]) want[1](data); return; } if (!live() || data.id !== key()) return; img = data; raf ||= requestAnimationFrame(draw); }; k.onerror = () => { if (live()) sub.textContent = "indisponible"; }; return k; } catch { return null; } }
 const key = () => dev.sel + ":" + dev.t[dev.sel].eng;
 const hitNote = () => lane && engOf(dev.t[dev.sel].eng).lanes ? LNOTE[dev.lane] : lastN[dev.sel] ?? 36, note = () => kitOf() ? hitNote() : lastN[dev.sel] ?? 48;
 // le son de la piste vient de changer : tout renvoyer, twin.js ne reprend que ce qui diffère
 export function waveSync() {
   if (!live() || tmr) return; tmr = setTimeout(() => {
-    tmr = 0; if (!live()) return; const t = dev.sel, r = dev.t[t], p = r.p.slice(); send({ k: "sound", id: key(), eng: r.eng, preset: r.preset, p, hit: kitOf(), note: note(), fm: r.eng === 12 && dev.fm[t] ? [...pack(dev.fm[t])] : null, kit: r.eng === 14 ? kits[t] : null }); quiet = false; words();
+    tmr = 0; if (!live()) return; const t = dev.sel, r = dev.t[t], p = r.p.slice(); send({ k: "sound", id: key(), eng: r.eng, preset: r.preset, p, hit: kitOf(), note: note(), fm: r.eng === 12 && dev.fm[t] ? [...pack(dev.fm[t])] : null, kit: r.eng === 14 ? dev.kit : null }); quiet = false; words();
   }, 30);
 }
-// le kit du projet (DRUM-X) n'est pas dans les réglages de la piste : le lire à part
-export async function waveKit() { const t = dev?.sel; if (!live() || dev.t[t].eng !== 14) return; const l = []; try { for (let i = 0; i < 8; i++) l.push([...await dev.link.ask(74, [i], { key: "kit" + i })]); } catch { return; } kits[t] = l; waveSync(); }
+// la forme entière du sample de la piste (SAMPLE : à la dernière touche jouée ; SLICE : la boucle), mise de côté une fois calculée
+const SEC = { BREAK: 2, PIANO: .75, FUNK: 1.39 };
+export function material(f, d = dev) {
+  dev = d; const t = d.sel, r = d.t[t], set = r.p[d.pe], nm = d.dsc(E).names[set] ?? "", n = r.eng === 13 ? 60 : lastN[t] ?? 60, k = [r.eng, set, n].join(":"); want = [k, f]; if (mats.has(k)) return f(mats.get(k));
+  send({ k: "mat", key: k, eng: r.eng, preset: r.preset, p: r.p.slice(), pe: d.pe, note: n, len: SEC[nm] ?? 1 });
+}
 export function waveNote({ t, n, v }) {
-  if (!dev) return; if (!live()) { if (!quiet) { quiet = true; down.clear(); W?.postMessage({ k: "stop" }); } return; } if (t !== dev.sel) return;
+  if (!dev) return; if (v) lastN[t] = n; if (!live()) { if (!quiet) { quiet = true; down.clear(); W?.postMessage({ k: "stop" }); } return; } if (t !== dev.sel) return;
   if (v) { lastN[t] = n; down.add(n); } else down.delete(n); send({ k: v ? "on" : "off", n, v }); words();
 }
 function words() {
@@ -28,7 +32,7 @@ function words() {
 }
 export function buildWave(A, d, el, byLane) {
   dev = d; lane = byLane; box = el("div", "wave", '<canvas aria-hidden="true"></canvas><b></b><small></small>'); [cv, cap, sub] = box.children; A.append(box); if (was !== key()) { was = key(); img = null; down.clear(); }
-  new ResizeObserver(() => { raf ||= requestAnimationFrame(draw); }).observe(box); waveSync(); if (dev.t[dev.sel].eng === 14 && !kits[dev.sel]) waveKit(); words();
+  new ResizeObserver(() => { raf ||= requestAnimationFrame(draw); }).observe(box); waveSync(); if (dev.t[dev.sel].eng === 14 && !dev.kit) dev.readKit().catch(() => {}); words();
 }
 function draw() {
   raf = 0; if (!live()) return; const r = cv.getBoundingClientRect(), q = devicePixelRatio || 1, w = r.width, h = r.height, x = cv.getContext("2d"), m = h / 2; if (w < 20) return; if (cv.width !== Math.round(w * q) || cv.height !== Math.round(h * q)) { cv.width = Math.round(w * q); cv.height = Math.round(h * q); }

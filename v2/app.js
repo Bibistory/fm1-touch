@@ -2,7 +2,7 @@
 // Version 2 : même moteur que la version 1 (device.js et les siens, à la racine), autre écran.
 // Les aplats sont des valeurs, les ronds et les gélules ce qui joue. À gauche les six pistes, en bas tout le reste, au milieu une chose à la fois.
 import { Device } from "../device.js";
-import { COL, E, FAM, FX, MASTER, P, ZONES, engOf, isDrum, show, vis } from "../skiff.js";
+import { COL, E, FAM, FX, KIT, MASTER, P, ZONES, engOf, isDrum, show, vis } from "../skiff.js";
 import { buildCombos, comboBar, st as cst } from "../combo.js";
 import { Live, buildLive } from "../live.js";
 import { buildPads } from "../pads.js";
@@ -18,7 +18,8 @@ import { bar, cl, drag, el, keys, makeKit } from "./kit.js";
 import { buildDeck, vizHead } from "./deck.js";
 import { buildHome } from "./home.js";
 import { buildMix } from "./mix.js";
-import { waveKit, waveNote, waveSync } from "./wave.js";
+import { waveNote, waveSync } from "./wave.js";
+import { vizNote } from "./engviz.js";
 const $ = (i) => document.getElementById(i), APP = "1.46", LAUNCH = ["Boucle", "Mesure", "Temps", "Direct"], WHEN = ["à la fin de la boucle", "à la prochaine mesure", "au prochain temps", "tout de suite"];
 const KEEP = el("button", "", ib("lock", "Garder")), LQ = el("button"); KEEP.id = "keep"; LQ.id = "lq";
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, part = null, sav = null;
@@ -50,7 +51,7 @@ async function connect(isDemo) {
   finally { busy = false; $("bar").style.visibility = "hidden"; }
 }
 function listen() {
-  const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail)); let usr = false, kt = 0;
+  const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail)); let usr = false;
   on("head", () => { if (view === "son") vizHead(); if (view === "mix" && mixAt === 4) mixUI.head(); });
   on("rung", (t) => { if (view === "son" && t === dev.sel) vizHead(); ring(t); if (view === "seq") seqUI?.ring(t, dev.last); }); on("heard", (e) => { if (view === "arp") arpHear(e); }); on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); });
   on("changed", ({ x }) => {
@@ -58,7 +59,9 @@ function listen() {
     if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); if (x >= E && x < E + 8) paint.get("fm")?.(); mixPaint();
   });
   on("past", ({ f, d }) => { if (f === "FX" && d > 0 && view === "son" && fam() === "FX" && !atCho()) { sub.FX = pages().length - 1; page(true); go(); } });
-  on("midi", waveNote); for (const n of ["changed", "fm", "sound", "reload", "lane"]) on(n, waveSync); on("knob", () => { clearTimeout(kt); kt = setTimeout(waveKit, 180); });
+  on("midi", (e) => { waveNote(e); vizNote(dev, e); if (e.v && e.t === dev.sel) deck?.note?.(); }); for (const n of ["changed", "fm", "sound", "reload", "lane", "kit"]) on(n, waveSync);
+  on("win", () => { if (view === "son") page(true); }); on("kit", () => { if (view === "son") { if (deck?.nokit) return page(); deck?.kit?.(); paint.forEach((f, x) => { if (x >= KIT) f(); }); } }); on("slice", () => { if (view === "son") deck?.slice?.(); });
+  on("sound", () => { if (dev.kit) dev.readKit().catch(() => {}); });
   on("mix", () => { mixPaint(); tabs(); }); on("play", play);
   on("knob", ({ k }) => { if (view === "mix") { mixTurn(); return mixUI.knob(k); } if (view === "arp") arpTurn(); else if (view === "son") sonTurn(); hot(k); });
   sav = buildSave($("m5"), $("sav"), { dev, el, say, idle: () => { if (view === "jeu") offAll(); return part?.end(); }, other: { name: `Version ${APP}`, go: () => { location.href = "../#" + (demo ? "demo" : "go"); } } });
@@ -78,7 +81,7 @@ const fam = () => ZONES[zone][1], CHO = FAM.GLO.pages[3], pages = () => { const 
 function page(same) {
   if (same && deck && deck.key === fam() && deck.frame(cur())) return sndSync(); deck = null; sonOff(); sonOff = () => {}; mixPaint = () => {};
   const p = $("pg"), f = fam(); if (f && !pages().length) { zone = 0; return page(); } paint = new Map(); p.innerHTML = ""; p.className = f ? "" : orbit ? "orbs" : "home"; lit();
-  if (f) { const ps = pages(), q = cur(); deck = { key: f, ...buildDeck(p, { dev, kit, paint, say, pages: ps, cur: q, open: (n) => { sub[f] = pages().indexOf(n); page(true); go(); } }) }; for (const x of [P.ROOT, P.SCALE]) { const o = paint.get(x); if (o) paint.set(x, () => { o(); sndSync(); }); } return sndSync(); }
+  if (f) { const ps = pages(), q = cur(); deck = { key: f, ...buildDeck(p, { dev, kit, paint, say, pages: ps, cur: q, open: (n) => { sub[f] = pages().indexOf(n); if (n.w && dev.loc?.page !== n) dev.wins.set(n, 0); page(true); go(); } }) }; for (const x of [P.ROOT, P.SCALE]) { const o = paint.get(x); if (o) paint.set(x, () => { o(); sndSync(); }); } return sndSync(); }
   const h = orbit ? buildOrbit(p, { dev, el, COL, drag, keys, paint, say, ...kit }) : buildHome(p, { dev, kit: flat, paint, COL, say, notes: () => { setTab(0); mode("seq"); } }); sonOff = h.off; p.querySelector(".k4")?.append(LQ); mixPaint = () => { h.mix(); quant(); }; mixPaint(); sndSync();
 }
 // Chorus, à la suite de FX : sur le FM-1 cette page est dans GLO, c'est là qu'on l'ouvre pour que les potards la tiennent
