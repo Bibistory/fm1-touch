@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Punch FX : les pavés à deux effets. Chaque axe se choisit ; un doigt posé joue les deux, et tout revient au lâcher.
+import { closer } from "./pop.js";
 import { FX, P } from "./skiff.js";
 import { ib, ico } from "./icons.js";
 const KEY = "fm1-paves", TIMES = ["1/4", "1/8D", "1/8", "8T", "1/16", "16T"];
@@ -45,7 +46,7 @@ export function buildPads(M, n, { dev, el, drag, cl, kept, master }) {
     // le choix d'un axe ; reprendre celui d'en face échange les deux
     const choose = (j) => {
       M.querySelector(".axs")?.remove(); const c = el("div", "axs"); for (const k in AX) { const b = el("button", "", ib(pic(k), AX[k].n)); b.setAttribute("aria-pressed", axes[i][j] === k); b.onclick = () => { p.off(); go(); if (axes[i][1 - j] === k) axes[i][1 - j] = axes[i][j]; axes[i][j] = k; try { localStorage.setItem(KEY, JSON.stringify(axes)); } catch { /* mode privé */ } c.remove(); label(); }; c.append(b); }
-      const f = el("button", "x", "Fermer"); f.onclick = () => c.remove(); c.append(f); M.append(c);
+      const f = globalThis.FM1_FACE ? closer(() => c.remove()) : el("button", "x", "Fermer"); f.onclick = () => c.remove(); c.append(f); M.append(c);
     };
     label();
   }

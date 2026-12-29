@@ -32,14 +32,16 @@ export function chordOf(mode, voic, root, scale, key) {
 }
 // le nom d'un accord joué : la fondamentale qui explique toutes ses notes, la basse d'abord. Rien si ce n'est pas un accord connu
 export function nameOf(notes) {
-  const x = explain(notes); return x ? chordName(x.r, x.m) + (x.add && (x.m & 24) ? "add9" : "") : "";
+  const x = explain(notes); return x ? chordName(x.r, x.m) + (x.add && (x.m & 24) ? caps("add9") : "") : "";
 }
 export function explain(notes) {
   const u = [...new Set([...notes].sort((a, b) => a - b).map((n) => n % 12))]; if (u.length < 3) return null;
   for (const add of [0, 4]) for (const r of u) { const m = u.reduce((a, n) => a | 1 << (n - r + 12) % 12, 0); if ([145, 137, 73, 273, 1169, 1161, 1097, 2193, 2185, 657, 649, 585, 161, 133, 1185, 1157, 1297, 2321].some((k) => m === (k | add))) return { r, m, add }; }
   return null;
 }
-export function chordName(r, m) {
+const caps = (s) => globalThis.FM1_FACE ? s.replace(/maj|dim|sus|aug|add/g, (w) => w.toUpperCase()) : s;
+export function chordName(r, m) { return caps(nameFrom(r, m)); }
+function nameFrom(r, m) {
   const b = (i) => m >> i & 1, mi = b(3), ma = b(4), b5 = b(6), p5 = b(7), s5 = b(8), d7 = b(9), m7 = b(10), M7 = b(11);
   return NOTE[r % 12] + (mi && !ma && b5 && !p5 ? (d7 ? "dim7" : m7 ? "m7b5" : "dim") : ma && !mi && s5 && !p5 ? (m7 ? "+7" : M7 ? "+M7" : "aug") : ma && !mi ? (m7 ? "7" : M7 ? "maj7" : d7 ? "6" : "")
     : mi ? (m7 ? "m7" : M7 ? "mM7" : d7 ? "m6" : "m") : b(5) ? (m7 ? "7sus4" : "sus4") : b(2) ? (m7 ? "7sus2" : "sus2") : "5");

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Version 2 : les réglages en aplats. Un potard, une colonne de couleur ; la hauteur est la valeur.
 // Le texte est posé deux fois, clair sur le fond et noir sur la couleur, et la couleur découpe le second : il reste lisible partout.
+import { popup } from "../pop.js";
 import { E, F, G, show } from "../skiff.js";
 export const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls || ""; e.innerHTML = html; return e; };
@@ -73,8 +74,8 @@ export function makeKit(dev, paint, hz = false) {
   function long(p, x, cols, box, o = {}) {
     const d = dev.dsc(x), name = (k) => String(o.names?.[k] ?? d.names[k] ?? d.min + k);
     const e = wheel(p, o.label || d.label, { n: d.max - d.min + 1, get: () => dev.val(x) - d.min, set: (v) => { dev.set(x, d.min + v); tell(x); }, name, open: () => {
-      const base = paint().get(x), v = el("div", "over all"); v.style.setProperty("--c", getComputedStyle(e).getPropertyValue("--c")); const l = pick(v, x, cols, o.names, "all"), ls = paint().get(x); o.dress?.(l); paint().set(x, () => { base(); ls(); });
-      l.addEventListener("click", (ev) => { if (!ev.target.closest("button")) return; paint().set(x, base); base(); v.remove(); }); box.append(v);
+      const base = paint().get(x), l = pick(el("div"), x, cols, o.names, "all"), ls = paint().get(x); o.dress?.(l); paint().set(x, () => { base(); ls(); });
+      const shut = popup(box, l, getComputedStyle(e).getPropertyValue("--c"), () => { paint().set(x, base); base(); }); l.addEventListener("click", (ev) => { if (ev.target.closest("button")) shut(); });
     } });
     paint().set(x, e.own); return e;
   }

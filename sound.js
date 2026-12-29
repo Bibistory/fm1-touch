@@ -3,7 +3,7 @@
 // Toucher ouvre la liste par-dessus l'écran en cours ; les types à gauche, les presets du type à droite. S.open : la liste est ouverte.
 import { P, icon, isDrum, show as text } from "./skiff.js";
 // majeur et mineur en toutes lettres, les autres gammes sous leur nom du FM-1
-const long = (n) => ({ MAJ: "majeur", MIN: "mineur" })[n] || n;
+const long = (n) => globalThis.FM1_FACE ? n : ({ MAJ: "majeur", MIN: "mineur" })[n] || n;
 export function buildSound(B, { dev, el, say, S, host, view, closed }) {
   B.innerHTML = "<span></span><b></b><em></em>"; const [T, N, K] = B.children;
   const engs = () => dev.engList(dev.sel), pres = () => { const s = dev.sound(); return dev.presets(s.eng); };

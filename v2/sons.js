@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // La liste des sons, version 2.1. À gauche les synthés, chacun son signe ; à droite, sur un fond teinté, les presets de celui qui est choisi,
 // sous la forme du son en cours (wave.js). ../sound.js garde la logique : ce qui se charge, ce qui est choisi, où en est le défilement.
+import { closer } from "../pop.js";
 import { buildWave } from "./wave.js";
 const f = (d) => `<path fill="currentColor" stroke="none" fill-rule="evenodd" d="${d}"/>`, l = (d, w = 4) => `<path d="${d}" stroke-width="${w}"/>`, dot = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`, box = (x, y, w, h) => `M${x} ${y}h${w}v${h}h${-w}z`;
 // par numéro de moteur : ce qu'il est, pas une décoration
@@ -23,9 +24,9 @@ const SIGN = {
 const sign = (e) => `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="butt" aria-hidden="true">${SIGN[e] ?? l("M4 24C10 4 18 4 24 24S38 44 44 24")}</svg>`;
 const ARR = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="${d}"/></svg>`;
 export function sonsView({ dev, el, s, i, engs, pres, load, pre, close }) {
-  const over = el("div", "over sons", `<div class="syn" role="group" aria-label="Synthés"></div><section class="pre" aria-label="Presets de ${dev.engines[s.eng]}"><div class="hd"><h2></h2><button aria-label="Preset précédent">${ARR("M15 5L8 12L15 19")}</button><button aria-label="Preset suivant">${ARR("M9 5L16 12L9 19")}</button><button aria-label="Fermer">${ARR("M5 5L19 19M19 5L5 19")}</button></div><div class="lst"></div></section>`);
-  const [Y, R] = over.children, [H, g] = R.children, [t, dn, up, x] = H.children, l = pres(); let cur = null;
-  t.textContent = l[i]?.name ?? "…"; dn.onclick = () => pre(-1); up.onclick = () => pre(1); x.onclick = close;
+  const over = el("div", "over sons", `<div class="syn" role="group" aria-label="Synthés"></div><section class="pre" aria-label="Presets de ${dev.engines[s.eng]}"><div class="hd"><h2></h2><button aria-label="Preset précédent">${ARR("M15 5L8 12L15 19")}</button><button aria-label="Preset suivant">${ARR("M9 5L16 12L9 19")}</button></div><div class="lst"></div></section>`);
+  const [Y, R] = over.children, [H, g] = R.children, [t, dn, up] = H.children, l = pres(); let cur = null;
+  t.textContent = l[i]?.name ?? "…"; dn.onclick = () => pre(-1); up.onclick = () => pre(1); H.append(closer(close));
   // toucher le synthé déjà choisi ne recharge rien : on perdrait ses réglages
   for (const e of engs()) { const q = el("button", "", sign(e) + "<span></span>"); q.lastChild.textContent = dev.engines[e]; q.setAttribute("aria-pressed", e === s.eng); q.onclick = () => { if (e !== dev.sound().eng) load({ eng: e, preset: 0 }); }; Y.append(q); }
   // les numéros du FM-1 : la place dans les sons du synthé, U et l'emplacement pour ceux de l'utilisateur. De haut en bas, tout visible jusqu'à 28

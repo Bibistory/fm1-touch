@@ -15,6 +15,7 @@ const cl = (v, a, b) => Math.min(b, Math.max(a, v)), clip = (ty, y, st) => ty ==
 const through = (f, hold, k) => { const o = []; let h = 0, a = 0, b = 0; for (let i = 0; i < 264; i++) { if (i % hold === 0) h = f(.75 * Math.sin(i / 44 * Math.PI)); a += (h - a) * k; b += (a - b) * k; if (i >= 88) o.push(b); } return o; };
 const lpk = (v) => { const g = Math.tan(Math.PI * Math.min(CUTOFF_HZ[v & 127], 20000) / 44100); return Math.min(1, 2 * g / (1 + g)); }, HOLD = [64, 48, 40, 32, 24, 20, 16, 12, 10, 8, 6, 5, 4, 3, 2, 1], TICKS = [24, 12, 6, 3, 8, 4, 48, 96, 192, 384];
 
+const KEY = [];                             // par piste, la dernière touche dont l'accord est connu
 const NN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], BK = [1, 3, 6, 8, 10], OFFC = "#3a3f3b";
 // kind : "fx" ou "scl", les pages de FX ou de Scale, dont les potards règlent la piste choisie ; rien : celles de GLO
 export function buildViz(dev, { el, pick }, kind) {
@@ -125,7 +126,7 @@ export function buildViz(dev, { el, pick }, kind) {
   const scale = () => {
     const ro = pv(25), sc = pv(26), tr = pv(28), h = V2 ? Math.max(44, Math.min(120, H * .4, H - 136)) : Math.min(120, H * .4); big(sc ? `${NN[ro]} ${pt(26)}` : "Chromatique", INK); piano(0, 12, 14, 46, W - 26, h, (k) => k % 12 === ro ? K[0] : inScale(k) ? K[1] : null, true);
     const y0 = 46 + h + 28, d = [...Array(12).keys()].map((i) => (i + ro) % 12).filter(inScale); if (sc) { const seven = d.length === 7; text(seven ? "Ses accords" : "Ses notes", 14, y0, DIM); const co = 4, c = (W - 28) / co, rh = Math.min(30, (H - y0 - 14 - (tr ? 22 : 0)) / 2);
-      d.forEach((k, i) => { const X = 14 + i % co * c, Y = y0 + 10 + Math.floor(i / co) * rh, a = seven ? chordOf(1, 0, ro, sc, 60 + ro + (k - ro + 12) % 12) : null; if (Y + rh > H) return; box(X, Y, c - 4, rh - 4, i ? OFFC : K[0]); text(a ? chordName(a.r, a.m).replace("dim", "°") : NN[k], X + (c - 4) / 2, Y + rh / 2 + 4, i ? INK : "#0b0d0c", "center"); }); }
+      d.forEach((k, i) => { const X = 14 + i % co * c, Y = y0 + 10 + Math.floor(i / co) * rh, a = seven ? chordOf(1, 0, ro, sc, 60 + ro + (k - ro + 12) % 12) : null; if (Y + rh > H) return; box(X, Y, c - 4, rh - 4, i ? OFFC : K[0]); text(a ? chordName(a.r, a.m).replace(/dim/i, "°") : NN[k], X + (c - 4) / 2, Y + rh / 2 + 4, i ? INK : "#0b0d0c", "center"); }); }
     else text("toutes les notes", 14, y0, DIM); if (tr) text(`transposé de ${pt(28)}`, 14, H - 9, K[3]);
   };
   // l'accord : le dernier joué, sinon celui de la tonique. Son clavier, puis ses notes dans le temps (STRUM)
@@ -137,6 +138,46 @@ export function buildViz(dev, { el, pick }, kind) {
     ns.forEach((k, i) => { const o = dir === 1 ? ns.length - 1 - i : i, at = ns.length > 1 ? ms * o / (ns.length - 1) : 0, Y = y0 + (ns.length - 1 - i) * rh, X = X0 + at / 130 * w; text(NN[k % 12] + (Math.floor(k / 12) - 1), 14, Y + rh / 2 + 5, DIM); x.globalAlpha = one && i ? .2 : 1; box(X, Y + 2, W - 14 - X, rh - 5, k % 12 === ro ? K[0] : K[1]); x.globalAlpha = 1; pts[o] = [X, Y + rh / 2]; });
     if (ms && !one) line(pts, 3, K[2]); text(one ? "voix mono : une seule note" : ms ? `${dir === 2 ? "une fois sur deux, à l'envers" : dir ? "de haut en bas" : "de bas en haut"} · ${ms} ms` : "tout ensemble", 14, H - 8, one ? K[3] : ms ? K[2] : DIM);
   };
+  // --- version 2 : Gamme et Accord ont le même clavier, au même endroit. La gamme en sombre, l'accord en vif, sa fondamentale en violet
+  // l'accord en cours : la dernière touche jouée, refaite avec les réglages d'à présent ; rien de joué, celui de la tonique
+  const cur = () => {
+    const a = [pv(81), pv(82), pv(25), pv(26)], t = dev.sel, s = dev.rung[t], sig = a.join(); if (!a[0]) return null;
+    if (s.ns.length > 1 && !pv(P.AMODE) && s.at !== KEY[t]?.at) {
+      const u = [...s.ns].sort((p, q) => p - q), k = u.join(); let r = u[0] - 13, c; do c = chordOf(...a, ++r); while (r < u.at(-1) + 12 && c.iv.map((i) => c.r + i).join() !== k);
+      const e = c.iv.map((i) => c.r + i).join() === k ? null : explain(u); if (e) KEY[t] = { at: s.at, sig, key: u.find((n) => n % 12 === e.r), own: { r: e.r, ns: u, name: nameOf(u) } }; else if (r < u.at(-1) + 12) KEY[t] = { at: s.at, sig, key: c.r };
+    }
+    const m = KEY[t]; if (m?.own && m.sig === sig) return { ...m.own, hit: true }; const c = chordOf(...a, m ? m.key : 60 + a[2]); return { r: c.r % 12, ns: c.iv.map((i) => c.r + i), name: chordName(c.r, c.m), hit: !!m };
+  };
+  const board = (c) => {
+    const lo = c ? Math.floor(c.ns[0] / 12) * 12 : 60, n = c && c.ns.at(-1) - lo >= 24 ? 36 : 24, Y = 44, h = Math.max(44, Math.min(92, H * .32)), wh = [], bl = []; for (let i = lo; i < lo + n; i++) (BK.includes(i % 12) ? bl : wh).push(i);
+    const w = W / wh.length, s = dev.rung[dev.sel], lit = (k) => performance.now() - s.at < 260 && s.ns.includes(k), key = (k, X, wd, hh, off) => {
+      const on = c?.ns.includes(k), r = k % 12 === (c ? c.r : pv(25)), sc = inScale(k), q = lit(k) ? INK : on || !c && sc ? r ? K[0] : K[1] : sc ? "#74365a" : off; box(X, Y, wd, hh, q);
+      if (on || sc) { x.font = `600 ${WIDE}${Math.min(13, w * .72)}px ${FACE},sans-serif`; text(NN[k % 12], X + wd / 2, Y + hh - 7, on || !c || lit(k) ? "#0b0d0c" : INK, "center"); }
+    };
+    wh.forEach((k, i) => key(k, i * w, w - 2, h, OFFC)); for (const k of bl) { const X = wh.filter((q) => q < k).length * w - 1, b = w * .82; box(X - b / 2 - 2, Y, b + 4, h * .58 + 2, GROUND); key(k, X - b / 2, b, h * .58, "#1b1d1b"); }
+    x.font = `600 ${WIDE}15px ${FACE},sans-serif`; return Y + h;
+  };
+  // en tête : des marches pour la gamme, trois notes empilées pour l'accord
+  const title = (l) => {
+    let z = 27, w; do { x.font = `700 ${WIDE}${z}px ${FACE},sans-serif`; w = l.reduce((a, [, s]) => a + x.measureText(s).width + 26, 0) + 20 * (l.length - 1); } while (w > W && --z > 15);
+    let X = 0; for (const [ic, s, c] of l) { x.textAlign = "left"; for (let i = 0; i < 3; i++) ic ? box(X, 14 + i * 6.5, 17, 4, c) : box(X + i * 6.5, 25 - i * 5.5, 4, 6 + i * 5.5, c); x.font = `700 ${WIDE}${z}px ${FACE},sans-serif`; text(s, X + 26, 31, c); X += x.measureText(s).width + 46; }
+  };
+  const scale2 = () => {
+    const ro = pv(25), sc = pv(26), tr = pv(28), c = cur(), dia = pv(81) === 1 || pv(81) === 2; title([[0, sc ? `${NN[ro]} ${pt(26)}` : "Chromatique", INK], ...c ? [[1, c.name, c.hit ? K[0] : DIM]] : []]);
+    const y = board(c) + 8, d = [...Array(12).keys()].map((i) => (i + ro) % 12).filter(inScale); if (sc) {
+      const seven = d.length === 7, w = (W + 2) / 4, h = Math.min(38, (H - y - (tr ? 24 : 0)) / 2); if (h > 15) d.forEach((k, i) => {
+        const X = i % 4 * w, Y = y + Math.floor(i / 4) * h, a = seven ? chordOf(pv(81) === 2 ? 2 : 1, 0, ro, sc, 60 + ro + (k - ro + 12) % 12) : null, on = c ? dia && seven && c.r === k : !i, s = a ? chordName(a.r, a.m).replace(/dim/i, "°") : NN[k];
+        box(X, Y, w - 2, h - 2, on ? K[0] : "#1d201e"); let z = 16; do x.font = `600 ${WIDE}${z}px ${FACE},sans-serif`; while (x.measureText(s).width > w - 8 && --z > 9); text(s, X + w / 2 - 1, Y + h / 2 + z * .33, on ? "#0b0d0c" : INK, "center");
+      });
+    }
+    x.font = `600 ${WIDE}15px ${FACE},sans-serif`; if (tr) text(`transposé de ${pt(28)}`, 0, H - 6, K[3]);
+  };
+  const chord2 = () => {
+    const c = cur(), one = pv(P.VOICE) && !pv(P.AMODE); title([c ? [1, c.name, c.hit ? K[0] : DIM] : [1, "OFF", DIM]]); const y0 = board(c) + 8; if (!c) return;
+    const { ns, r } = c, ms = pv(138), dir = pv(139), rh = Math.min(28, (H - y0 - 22) / ns.length), X0 = 34, w = W - X0, pts = [];
+    ns.forEach((k, i) => { const o = dir === 1 ? ns.length - 1 - i : i, at = ns.length > 1 ? ms * o / (ns.length - 1) : 0, Y = y0 + (ns.length - 1 - i) * rh, X = X0 + at / 130 * w; text(NN[k % 12] + (Math.floor(k / 12) - 1), 0, Y + rh / 2 + 5, DIM); x.globalAlpha = one && i ? .2 : 1; box(X, Y + 1, W - X, rh - 3, k % 12 === r ? K[0] : K[1]); x.globalAlpha = 1; pts[o] = [X, Y + rh / 2]; });
+    if (ms && !one) line(pts, 3, K[2]); text(one ? "voix mono : une seule note" : ms ? `${dir === 2 ? "une fois sur deux, à l'envers" : dir ? "de haut en bas" : "de bas en haut"}, ${ms} ms` : "tout ensemble", 0, H - 5, one ? K[3] : ms ? K[2] : DIM);
+  };
   // l'accord de la piste suivie : son dernier pas joué (à l'arrêt, le premier)
   const follow = () => {
     const t = pv(135) - 1, h = Math.min(110, H * .38), off = (a, b) => { big(a, DIM); piano(48, 24, 14, 46, W - 26, h, () => null); text(b, 14, 46 + h + 28, DIM); }; if (t < 0) return off("Aucune", "FOLLOW : la piste à suivre"); if (t === dev.sel) return off(pt(135), "c'est cette piste"); if (isDrum(dev.t[t].eng)) return off(pt(135), "une batterie : pas d'accord");
@@ -147,7 +188,7 @@ export function buildViz(dev, { el, pick }, kind) {
     text(ns.map((q) => NN[q % 12] + (Math.floor(q / 12) - 1)).join(" · "), 14, 46 + h + 28, INK); text(pt(136), 14, 46 + h + 54, K[1]); if (pv(136) !== 2) text(`selon ${pt(137)}`, W - 14, 46 + h + 54, K[2], "right");
   };
   let load = ""; const live = () => kind === "scl" ? performance.now() - dev.rung[dev.sel].at < 300 : fx && (page === 5 && pv(P.ITYPE) > 5 && pv(P.ITYPE) < 9 || dev.playing && (page === 6 || page === 7));
-  const PG = kind === "scl" ? [scale, chord, follow] : fx ? [V2 ? chain : () => delay([K[1], K[2], K[3], K[0]], v(7) ? Math.sqrt(pv(P.DLY) / 127) : 0), () => delay([K[1], K[2], K[3], K[0]], v(7) ? Math.sqrt(pv(P.DLY) / 127) : 0), () => reverb([K[1], K[2], K[3]], Math.sqrt(pv(P.REV) / 127)), drive, insert, slicer, duck, chorus] : [() => delay(K, v(7) / 127), () => reverb(K, 1), chorus, global];
+  const PG = kind === "scl" ? [V2 ? scale2 : scale, V2 ? chord2 : chord, follow] : fx ? [V2 ? chain : () => delay([K[1], K[2], K[3], K[0]], v(7) ? Math.sqrt(pv(P.DLY) / 127) : 0), () => delay([K[1], K[2], K[3], K[0]], v(7) ? Math.sqrt(pv(P.DLY) / 127) : 0), () => reverb([K[1], K[2], K[3]], Math.sqrt(pv(P.REV) / 127)), drive, insert, slicer, duck, chorus] : [() => delay(K, v(7) / 127), () => reverb(K, 1), chorus, global];
   const show1 = () => {
     raf = 0; if (!Z.isConnected) return; const d = devicePixelRatio || 1, r = cv.getBoundingClientRect(), w = Math.floor(r.width), h = Math.floor(r.height); if (w < 40 || h < 40) return; if (w !== W || h !== H) { W = w; H = h; cv.width = w * d; cv.height = h * d; }
     x = cv.getContext("2d"); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); x.lineJoin = x.lineCap = "round"; x.font = `600 ${WIDE}${!kind && page === 4 ? 40 : 17}px ${FACE},sans-serif`; PG[page - 1](); if (live()) raf = requestAnimationFrame(show1);
