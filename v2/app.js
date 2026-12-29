@@ -18,6 +18,7 @@ import { bar, cl, drag, el, keys, makeKit } from "./kit.js";
 import { buildDeck, vizHead } from "./deck.js";
 import { buildHome } from "./home.js";
 import { buildMix } from "./mix.js";
+import { waveKit, waveNote, waveSync } from "./wave.js";
 const $ = (i) => document.getElementById(i), APP = "1.46", LAUNCH = ["Boucle", "Mesure", "Temps", "Direct"], WHEN = ["à la fin de la boucle", "à la prochaine mesure", "au prochain temps", "tout de suite"];
 const KEEP = el("button", "", ib("lock", "Garder")), LQ = el("button"); KEEP.id = "keep"; LQ.id = "lq";
 let dev = null, access = null, demo = null, view = "son", zone = 0, sub = {}, keep = false, busy = false, wanted = false, part = null, sav = null;
@@ -49,13 +50,15 @@ async function connect(isDemo) {
   finally { busy = false; $("bar").style.visibility = "hidden"; }
 }
 function listen() {
-  const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail)); let usr = false;
+  const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail)); let usr = false, kt = 0;
   on("head", () => { if (view === "son") vizHead(); if (view === "mix" && mixAt === 4) mixUI.head(); });
   on("rung", (t) => { if (view === "son" && t === dev.sel) vizHead(); ring(t); if (view === "seq") seqUI?.ring(t, dev.last); }); on("heard", (e) => { if (view === "arp") arpHear(e); }); on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); });
   on("changed", ({ x }) => {
     if (x === E && usr !== !!dev.eng.usr) { usr = !usr; if (view === "son") page(true); } if (x === P.ROOT || x === P.SCALE) sndSync(); if (x === 135) tabs(); seen = [x, performance.now()];
     if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); if (x >= E && x < E + 8) paint.get("fm")?.(); mixPaint();
   });
+  on("past", ({ f, d }) => { if (f === "FX" && d > 0 && view === "son" && fam() === "FX" && !atCho()) { sub.FX = pages().length - 1; page(true); go(); } });
+  on("midi", waveNote); for (const n of ["changed", "fm", "sound", "reload", "lane"]) on(n, waveSync); on("knob", () => { clearTimeout(kt); kt = setTimeout(waveKit, 180); });
   on("mix", () => { mixPaint(); tabs(); }); on("play", play);
   on("knob", ({ k }) => { if (view === "mix") { mixTurn(); return mixUI.knob(k); } if (view === "arp") arpTurn(); else if (view === "son") sonTurn(); hot(k); });
   sav = buildSave($("m5"), $("sav"), { dev, el, say, idle: () => { if (view === "jeu") offAll(); return part?.end(); }, other: { name: `Version ${APP}`, go: () => { location.href = "../#" + (demo ? "demo" : "go"); } } });
@@ -71,14 +74,16 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) { if 
 // --- la page du son, d'après ce que tient le FM-1
 let sonOff = () => {}, deck = null, orbit = false, seen = null, sndSync = () => {}; const snd = { open: null };
 const hot = (k) => { const e = [...document.querySelectorAll("main:not([hidden]) [data-k]")].find((q) => q.dataset.k === String(k) && !q.closest(".nums") && q.offsetParent); if (!e) return; e.classList.add("on"); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove("on"), 600); };
-const fam = () => ZONES[zone][1], pages = () => vis(fam(), dev.eng), cur = () => pages()[Math.min(sub[fam()] || 0, pages().length - 1)];
+const fam = () => ZONES[zone][1], CHO = FAM.GLO.pages[3], pages = () => { const l = vis(fam(), dev.eng); return fam() === "FX" ? [...l, CHO] : l; }, cur = () => pages()[Math.min(sub[fam()] || 0, pages().length - 1)];
 function page(same) {
   if (same && deck && deck.key === fam() && deck.frame(cur())) return sndSync(); deck = null; sonOff(); sonOff = () => {}; mixPaint = () => {};
   const p = $("pg"), f = fam(); if (f && !pages().length) { zone = 0; return page(); } paint = new Map(); p.innerHTML = ""; p.className = f ? "" : orbit ? "orbs" : "home"; lit();
   if (f) { const ps = pages(), q = cur(); deck = { key: f, ...buildDeck(p, { dev, kit, paint, say, pages: ps, cur: q, open: (n) => { sub[f] = pages().indexOf(n); page(true); go(); } }) }; for (const x of [P.ROOT, P.SCALE]) { const o = paint.get(x); if (o) paint.set(x, () => { o(); sndSync(); }); } return sndSync(); }
   const h = orbit ? buildOrbit(p, { dev, el, COL, drag, keys, paint, say, ...kit }) : buildHome(p, { dev, kit: flat, paint, COL, say, notes: () => { setTab(0); mode("seq"); } }); sonOff = h.off; p.querySelector(".k4")?.append(LQ); mixPaint = () => { h.mix(); quant(); }; mixPaint(); sndSync();
 }
-const go = () => dev.go(fam(), fam() ? cur() : null);       // la même page sur le FM-1
+// Chorus, à la suite de FX : sur le FM-1 cette page est dans GLO, c'est là qu'on l'ouvre pour que les potards la tiennent
+const atCho = () => fam() === "FX" && cur() === CHO;
+const go = () => dev.go(atCho() ? "GLO" : fam(), fam() ? cur() : null);       // la même page sur le FM-1
 // Punch FX, second appui : l'écran de la page où est vraiment le FM-1 ; à défaut, celui d'avant
 let leaving = false, before = "son", guest = false;      // guest : Punch FX n'est là que le temps où FX est tenu sur le FM-1
 function fxHold({ on, keys: k }) { if (on) { if (view !== "jeu") { mode("jeu"); guest = true; } } else if (guest) { guest = false; if (view === "jeu") leave(); } for (const b of $("jeu").querySelectorAll(".mc .keys [data-k]")) b.classList.toggle("hw", !!(k >> b.dataset.k & 1)); }
@@ -86,6 +91,10 @@ function leave() { leaving = true; try { if (dev?.loc) follow(dev.loc); } finall
 function follow({ fam: f, page: q, again }) {
   if (f) orbit = false; else if (again && view === "son" && !zone && !snd.open && $("sav").hidden) { orbit = !orbit; return page(); }
   if (view !== "jeu") sav?.close(); if (view === "jeu" && !leaving) return;
+  if (f === "GLO" && atCho() && (view === "son" || view === "jeu" && before === "son")) {
+    if (q === CHO) return view === "son" || mode("son");
+    if (view === "son" && performance.now() - (dev.st || -1e4) < 100) { if (FAM.GLO.pages.indexOf(q) < 3) sub.FX--; page(true); return go(); }      // SELECT : à gauche Duck, à droite il n'y a plus rien
+  }
   if (f === "GLO") { const i = FAM.GLO.pages.indexOf(q); if (view !== "mix") mode("mix"); else if (i !== mixAt) mixTo(i); return; }
   if (f === "SEQ") { const i = FAM.SEQ.pages.indexOf(q); if (view === "seq") return seqUI.show(i); setTab(i); return mode("seq"); }
   if (f === "ARP") { if (view !== "arp") mode("arp"); else arpTo(FAM.ARP.pages.indexOf(q)); return; }

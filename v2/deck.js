@@ -7,12 +7,13 @@ import { I, RATIOS } from "../fm6.js";
 import { E, F, FM, G, LDEST, P, ROUTES, freeRoutes, idsOf, isKit, pageName, show } from "../skiff.js";
 import { LFO_HZ_X100, TIME_MS_X10 } from "../tables.js";
 import { buildViz } from "../viz.js";
+import { buildWave, waveSync } from "./wave.js";
 import { bar, cl, drag, el, keys, reach } from "./kit.js";
 const DMODE = G + 27, LANES = ["Kick", "Snare", "Clap", "Cl hat", "Op hat", "Tom", "Rim", "Bell"], SENDS = [P.DIST, P.CHOR, P.DLY, P.REV];
 const DTIME = ["1/4", "1/8D", "1/8", "8T", "1/16", "16T"], SLDIV = ["1/8", "8T", "1/16", "16T", "1/32", "32T"], LS = ["OFF", "1/1", "1/2", "1/4", "1/8", "1/16"];
 const NOTE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], WN = ["Sinus", "Triangle", "Scie", "Carré", "Hasard"], EDEST = [["PITCH", 6], ["CUT", 5], ["SHP", 7]];
 // par page : ce que coupe son interrupteur, et ce qu'il met si rien n'a encore été réglé
-const SW = { Delay: [P.DLY, 64], Reverb: [P.REV, 64], Drive: [P.DIST, 64], Insert: [P.ITYPE, 9], Slicer: [P.SLCR, 1], Duck: [92, 1], Gamme: [27, 1], Accord: [81, 1], Follow: [135, 1] };
+const SW = { Delay: [P.DLY, 64], Reverb: [P.REV, 64], Chorus: [P.CHOR, 64], Drive: [P.DIST, 64], Insert: [P.ITYPE, 9], Slicer: [P.SLCR, 1], Duck: [92, 1], Gamme: [27, 1], Accord: [81, 1], Follow: [135, 1] };
 const last = {}, dry = {}, amt = {}, K = ["#a97cff", "#ff5fae", "#ffd21f", "#ff7a1a"];
 const LW = [(p) => Math.sin(p * 2 * Math.PI), (p) => { const x = (p % 1) * 4; return x < 2 ? x - 1 : 3 - x; }, (p) => (p % 1) * 2 - 1, (p) => p % 1 < .5 ? 1 : -1, (p) => { const x = Math.sin((Math.floor(p) + 1) * 78.233) * 43758.5; return (x - Math.floor(x)) * 2 - 1; }];
 const svg = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path/></svg>', wave = (w) => { let s = ""; for (let i = 0; i <= 60; i++) s += `${i ? "L" : "M"}${(i / .6).toFixed(1)} ${(50 - LW[w](Math.min(i / 60, .9999)) * 40).toFixed(1)}`; return s; };
@@ -56,7 +57,7 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
     if (x === P.ITYPE || x === 26 || x === 81 || x === 82 || x === P.SLPAT) return long(Z, x, 5, R);
     if (d.fmt === F.ENUM) return d.names.length > 8 ? long(Z, x, 5, R) : pick(Z, x, 1); return level(Z, x, marks(x, d));
   };
-  if (q.unit) { D.classList.add("solo"); Z.className = "unit"; Z.append(el("p", "", `<b>${q.t}</b>Page ouverte sur le FM-1 : ${HINT[q.n]}. Ses valeurs se lisent sur son écran, l'app ne les reçoit pas encore.`)); }
+  if (q.unit) { Z.className = "unit"; Z.append(el("p", "", `<b>${q.t}</b>Page ouverte sur le FM-1 : ${HINT[q.n]}. Ses valeurs se lisent sur son écran, l'app ne les reçoit pas encore.`)); }
   else ids.forEach((x, k) => { const n = Z.children.length; card(x, k); if (Z.children.length > n) Z.lastChild.dataset.k = k; });
   if (q.n === 19 || q.n === 21) dev.laneOnce();
   const T = Z.children; if (q.t === "Insert" && !v(P.ITYPE)) [...T].slice(1).forEach((e) => e.classList.add("out")); if (q.t === "Slicer") tie(P.SLCR, () => [...T].slice(1).forEach((e) => e.classList.toggle("out", !v(P.SLCR))));
@@ -68,6 +69,8 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
     else { const n = () => SENDS.filter((x) => v(x)).length, f = head(n, (o) => o ? [`${o} effect${o > 1 ? "s" : ""}`, "ON"] : ["Effects", "OFF"], () => { const o = SENDS.map(v); if (o.some(Boolean)) { dry[t] = o; SENDS.forEach((x) => set(x, 0)); } else if (dry[t]) SENDS.forEach((x, i) => set(x, dry[t][i])); else say("Rien à remettre : monte d'abord un effet."); }); SENDS.forEach((x) => tie(x, f)); }
     const vz = buildViz(dev, { el, pick: (p, x, n) => pick(p, x, n, undefined, "all") }, scl ? "scl" : "fx"); A.append(vz.el);
     if (q.t === "Insert") { const g = bar("MIX", { get: () => v(P.IMIX) / 127, set: (n) => set(P.IMIX, Math.round(cl(n) * 127)), text: () => [Math.round(v(P.IMIX) / 1.27), "%"] }); A.append(g.e); tie(P.IMIX, g.sh); tie(P.ITYPE, () => g.e.classList.toggle("out", !v(P.ITYPE))); }
+    // les potards tiennent les réglages communs du chorus ; la dose de la piste, elle, se règle au doigt
+    if (q.t === "Chorus") { const g = bar("SEND", { get: () => v(P.CHOR) / 127, set: (n) => set(P.CHOR, Math.round(cl(n) * 127)), text: () => [Math.round(v(P.CHOR) / 1.27), "%"] }); A.append(g.e); tie(P.CHOR, g.sh); }
     // le DIA3 du FM-1, l'accord de la gamme sur chaque note, et son QUANTIZE WHITE : la gamme sur les touches blanches, C joue la tonique
     if (q.t === "Gamme" && !isKit(dev.t[t].eng)) {
       const on = () => (v(81) === 1 || v(81) === 2) && (v(27) === 2 || v(27) === 5), f = head(on, () => ["Chords"], () => {
@@ -77,8 +80,8 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
     if (fx) reach(Z, ids.map((x) => kit.dead(x) ? null : x));
     for (const x of scl ? [P.VOICE, P.AMODE] : [DMODE, G + 7]) if (dev.dsc(x) && !paint.has(x)) paint.set(x, () => {}); paint.forEach((f, x) => paint.set(x, () => { f(); vz.f(); })); vizHead = vz.f; vz.to(pages.indexOf(q) + 1);
   } else if (q.env) envelope(); else if (q.t === "LFO" || q.t === "LFO 2") scope(); else if (q.n === 4) routes();
-  else if (fm6 && q.n < 19) { const g = q.g || null, f = buildFm(A, { dev, el, drag, paint, g, active: () => q, open: (n, same) => { const p = pages.find((y) => y.t === n); if (!same || p !== q) open(p); } }); D.classList.add("fm"); offs.push(f); }
-  else D.classList.add("solo");
+  else if (fm6 && q.n < 19) { const g = q.g || null, f = buildFm(A, { dev, el, drag, paint, g, active: () => q, open: (n, same) => { const p = pages.find((y) => y.t === n); if (!same || p !== q) open(p); } }); D.classList.add("fm"); offs.push(f); if (!g) { A.querySelector(".fms").classList.add("top"); buildWave(A, dev, el); } }
+  else buildWave(A, dev, el, q.n === 19 || q.n === 21);
 
   function envelope() {
     const goes = el("p", "goes"), cv = el("canvas"); A.append(goes, cv); const x = cv.getContext("2d"); let raf = 0;
@@ -112,6 +115,8 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
   function routes() {
     A.classList.add("routes"); ROUTES.forEach((_, r) => { const b = el("button"); b.setAttribute("aria-pressed", dev.route === r); b.onclick = () => dev.pickTo("route", r).catch(() => {}); A.append(b); const x = rt(r)[2], f = () => { const [s, d] = rt(r), on = v(x) && s !== "OFF" && d !== "OFF"; b.innerHTML = `<span>${s === "OFF" && d === "OFF" ? `${r + 1} libre` : `${s} → ${d}`}</span><b>${on ? txt(x) : ""}</b>`; b.classList.toggle("dim", !on); }; for (const y of ROUTES[r].length > 1 ? [x] : [x - 2, x - 1, x]) tie(y, f); });
   }
+
+  if (edit) for (const x of ids) if (x !== null) tie(x, waveSync);
 
   // --- les pages, dans l'ordre de SELECT. Le point : cet effet s'entend
   const grp = (p) => p.n < 17 ? "ma" : p.g || "vo", tab = (n, p, f) => { const b = el("button", "", `<span>${n}</span>`); b.setAttribute("aria-pressed", p); b.onclick = f; L.append(b); return b; };

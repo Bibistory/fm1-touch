@@ -96,7 +96,7 @@ footer>button{flex:1;display:grid;place-items:center}
 .deck{display:grid;grid-template-rows:minmax(0,1fr) var(--bot);gap:4px;min-height:0}
 /* les quatre réglages tombent au même endroit sur tous les écrans, Home comprise : au-dessus des potards */
 .stage{position:relative;display:grid;grid-template-columns:minmax(0,35fr) minmax(0,65fr);gap:14px;min-height:0}
-.solo .stage{grid-template-columns:minmax(0,1fr)}.deck.solo .side{display:none}.solo .four{margin-left:4px}
+.wave{position:relative;flex:1;min-height:0}.wave canvas{position:absolute;left:0;top:34px;width:100%;height:calc(100% - 38px)}.wave b{position:absolute;left:0;top:8px;font-size:17px;font-weight:500}.wave small{position:absolute;right:0;top:9px;font-size:14px;color:var(--dim)}.deck .fms.top{flex:0 0 40%;grid-template-rows:minmax(0,1fr)}.fms.top .cur{display:none}
 .deck .side{display:flex;flex-direction:column;gap:6px;padding-left:8px;min-height:0}
 .side p{font-size:14px;line-height:1.25;color:var(--dim);padding-bottom:6px}.side p b{color:var(--ink);font-weight:500}
 /* l'interrupteur d'une page : un pavé entier, plein quand c'est en marche */

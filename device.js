@@ -21,7 +21,7 @@ export class Device extends EventTarget {
     for (const [i, o] of ports(access)) {
       seen = true;
       const d = new Device();
-      d.link = new Link(i, o, { push: (c, a) => d.push(c, a), cast: (a) => d.cast(a), clock: (b) => d.clock(b), note: (n, c) => { d.note = [n, performance.now()]; d.struck(); d.hear(c, n); } });
+      d.link = new Link(i, o, { push: (c, a) => d.push(c, a), cast: (a) => d.cast(a), clock: (b) => d.clock(b), note: (n, c, v) => { d.note = [n, performance.now()]; d.struck(); d.hear(c, n); d.emit("midi", { t: c, n, v }); }, off: (n, c) => d.emit("midi", { t: c, n, v: 0 }) });
       try { await d.link.ask(C.INFO, [], { timeout: 700, retries: 2 }).then((a) => d.info(a)); } catch (e) { d.link.close(); if (e.user) throw e; continue; }
       try { await d.load(progress); } catch (e) { d.close(); throw e; }
       return d;
@@ -599,11 +599,11 @@ export class Device extends EventTarget {
     if (l[i] !== this.loc?.page) { this.hr = null; this.at({ fam, page: l[i] }, false); } return i;
   }
   stepped(s) {
-    this.st = performance.now(); this.opened = null;
+    const rest = performance.now() - (this.st || -1e4); this.st = performance.now(); this.opened = null;
     const f = this.loc?.fam; if (!f || !FAM[f]) return; const v = vis(f, this.eng), d = Math.sign(s); let i = v.indexOf(this.loc.page);
     for (let n = Math.abs(s); n; n--) {                 // une page à fenêtres les fait défiler avant de laisser la place
       const w = (this.wins.get(v[i]) || 0) + d; if (v[i]?.w && w >= 0 && w < v[i].w) { this.wins.set(v[i], w); continue; }
-      if (!v[i + d]) break; i += d; if (v[i].w) this.wins.set(v[i], d > 0 ? 0 : v[i].w - 1);
+      if (!v[i + d]) { if (rest > 600 && v[i] === this.loc.page) this.emit("past", { f, d }); break; } i += d; if (v[i].w) this.wins.set(v[i], d > 0 ? 0 : v[i].w - 1);
     }
     if (v[i] === this.loc.page || !v[i]) return; this.at({ fam: f, page: v[i] }, this.sure && this.hr !== null); this.emit("goto", this.loc); if (v[i].fm) this.opSync();
   }
