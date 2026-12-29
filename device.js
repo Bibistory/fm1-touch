@@ -169,7 +169,7 @@ export class Device extends EventTarget {
     if (v === this.val(x)) return;
     if (x >= G && x < E) { this.hist.add({ id: x - G, from: this.g[x - G], to: v }); this.g[x - G] = v; this.link.ask(C.SET, [1, x - G, ...v14(v)], { key: "g" + x }).catch(() => {}); }
     else { this.hist.add({ t: this.sel, id: this.id(x), from: this.val(x), to: v }); this.t[this.sel].p[this.id(x)] = v; const p = this.send(this.sel, this.id(x), v); if (x === P.ITYPE) p.then(() => this.readInsert()).then(() => this.emit("page"), () => {}); if (x === E + 7) p.then(() => this.fmLater(1)); }
-    if (x >= E && x < E + 8 && this.t[this.sel].eng === 12) this.emit("fm");
+    if (x >= E && x < E + 8 && this.t[this.sel].eng === 12) this.emit("fm"); if (x === P.SLEN) this.emit("len");
   }
   lastArp = {}; arSrc = {};                 // par piste : le dernier mode d'arpège, et les accords d'où vient l'arpège écrit dans le motif
   // sans passer par l'historique

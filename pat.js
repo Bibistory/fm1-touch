@@ -214,7 +214,9 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     const aim = (l) => { if (dev.eu || dev.tooling) return; sc = l; plain(); paint(); };
     // le sens de lecture, sous le dessin
     pick(pic, P.DIR, 4); [...pic.lastChild.querySelectorAll("button")].forEach((b, i) => b.insertAdjacentHTML("afterbegin", ico(["fwd", "back", "ping", "dice"][i])));
-    const knobs = () => { box.innerHTML = ""; level(box, P.SLEN, [16, 32, 48, 64].map((n) => [String(n), n])); times(box, P.SDIV, ["1/4", "1/8", "8T", "1/16", "16T", "1/32"], 3); level(box, P.SSWING); level(box, P.SGATE); [...box.children].forEach((e, k) => { e.dataset.k = k; }); };
+    // la longueur : la jauge au pas près (doigt ou potard 1), et dessous les quatre longueurs rondes, en un appui
+    let lens = []; const longs = () => { const W = el("div", "lnw"), R = el("div", "lns"); box.append(W); level(W, P.SLEN, []); W.append(R); lens = [16, 32, 48, 64].map((n) => { const b = btn(R, String(n), () => { dev.set(P.SLEN, n); dev.emit("changed", { x: P.SLEN }); }); b.setAttribute("aria-label", `${n} pas`); return [b, n]; }); };
+    const knobs = () => { box.innerHTML = ""; lens = []; if (V2) longs(); else level(box, P.SLEN, [16, 32, 48, 64].map((n) => [String(n), n])); times(box, P.SDIV, ["1/4", "1/8", "8T", "1/16", "16T", "1/32"], 3); level(box, P.SSWING); level(box, P.SGATE); [...box.children].forEach((e, k) => { e.dataset.k = k; }); };
     const plain = () => {
       T.innerHTML = ""; T.className = "tools" + (D ? " dr" : "") + (sc !== null ? " one" : ""); area.classList.remove("eut"); pic.classList.toggle("aim", sc !== null); [...L.children].forEach((b, l) => press(b, l === sc));
       if (D) { const s = el("div", "scp"); press(btn(s, "Tout le kit", () => aim(null)), sc === null); press(btn(s, sc === null ? "Une voix" : lanes[sc], () => sc === null ? aim(dev.glane) : 0), sc !== null); T.append(s); }
@@ -295,6 +297,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
     }; on("eu", euOn);
     offs.push(() => { if (dev.eu && !dev.eu.hand) dev.euClose(true).catch(() => {}); });
     paint = () => {
+      lens.forEach(([b, n]) => press(b, n === len()));
       if (ar && ((ar.len ?? ar.n) !== len() || ar.live && ar.div !== dev.t[t].p[P.SDIV])) arEnd(true);      // la longueur a changé : on garde ce qui est écrit
       if (n0 !== len()) { n0 = len(); g.style.setProperty("--n", n0); for (let i = 0; i < n0; i++) if (!S()[i]) dev.readStep(t, i).catch(() => {}); }
       let h = ""; for (let i = 0; i < n0; i += 4) h += `<rect class="${i % 16 ? "q" : "m"}" x="${i}" y="0" width="${Math.min(4, n0 - i)}" height="100"/>`;
@@ -303,7 +306,7 @@ export function buildPat(dev, tab, { area, foot, head, el, say, drag, fader, pic
       if (!D) h += roll(S(), n0, false)[0].replaceAll("<rect", '<rect class="n"');
       if (h !== sig) { sig = h; svg.setAttribute("viewBox", `0 0 ${n0} 100`); svg.innerHTML = h; } const p = dev.head[t]; hd.hidden = p < 0; hd.style.setProperty("--h", p);
     };
-    on("step", soon); on("head", soon); on("tool", busy); knobs(); plain(); paint(); euOn(); if (!dev.tooling) dev.reread().catch(() => {});
+    on("step", soon); on("head", soon); on("len", soon); on("changed", (e) => { if (e.detail?.x === P.SLEN) soon(); }); on("tool", busy); knobs(); plain(); paint(); euOn(); if (!dev.tooling) dev.reread().catch(() => {});
   }
   // la répartition d'Euclide, comme la calcule Skiff à l'oreille : coups pleins, silences creux, départ en haut
   function circle(e) {

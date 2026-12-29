@@ -232,3 +232,6 @@ footer>button{flex:1;display:grid;place-items:center}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 .grid.zoom>.nm:not(.key){transform-origin:0 50%}
+
+/* Pattern, LENGTH : la jauge en haut, les quatre longueurs dessous */
+.lnw{--c:var(--k1);display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:2px;min-width:0;min-height:0}.lns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px}.lns button{padding:0;font-size:17px;background:color-mix(in srgb,var(--c) 19%,#000)}.lns [aria-pressed=true]{background:var(--c);color:#000}.pt .apg .lnw .pl.hz :is(.lo,.hi){align-items:center;padding:0 12px}.pt .apg .lnw .pl.hz output{margin:0;font-size:30px}.lnw.on .pl{background:color-mix(in srgb,var(--c) 42%,#000)}
