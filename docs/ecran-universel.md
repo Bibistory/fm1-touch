@@ -4,7 +4,9 @@ Point de départ d'une nouvelle session. Ce document se suffit : il dit le but, 
 été, quoi construire et dans quel ordre. État des sources : 29 décembre 2026.
 
 **Étape 1 (enquête) faite le 29 décembre 2026.** Les sections 2, 3 et 3 bis en donnent le résultat. Rien n'a été essayé sur un vrai
-FM-1 : « vérifié » veut dire lu dans le code. La suite attend la décision de Michael (fin de la section 3 bis).
+FM-1 : « vérifié » veut dire lu dans le code. 
+**Étapes 2 et 3 codées le même jour**, après l'accord de Michael (réglages d'abord, écran recopié mis de côté) : dossier `tous/`, test `tests/tous.mjs`,
+constats en section 3 ter. Essayées seulement sur des firmwares simulés.
 
 ## 1. Le but
 
@@ -31,7 +33,7 @@ sait donner.
 | --- | --- | --- | --- |
 | A. Miroir | chaque pixel dessiné, et des touches à distance | l'écran exact en grand, avec potards et boutons au doigt | Optimist (selon la compilation) ; les firmwares fm1-base compilés avec `mirror = true` (41 dépôts trouvés, dont Polly et Boardwalk) |
 | B. Rejeu | ce que le synthé reçoit, à rejouer dans une copie web du même firmware | l'écran exact, même redessiné en haute définition | Skiff ; prévu par le miroir version 5 de fm1-base (mode évènements), si le firmware fournit son état |
-| C. Descripteurs | nom, type, bornes, unité et valeur de chaque réglage | des pages générées, dans le style de la 2.1 | la famille Felucca : 196 dépôts trouvés, dont Skiff, SLOOP, Melodee, Saadet, JIANT, Jangada, Hortator, CoralFlower, Stallion. Par fm1-base (0x62) : 2 dépôts seulement |
+| C. Descripteurs | nom, type, bornes, unité et valeur de chaque réglage | des pages générées, dans le style de la 2.1 | la famille Felucca : 196 dépôts trouvés, dont Skiff, SLOOP, Melodee, Saadet, JIANT, Jangada, Hortator, Stallion. Par fm1-base (0x62) : 2 dépôts seulement |
 | D. Identité seule | un nom et une version, parfois des fichiers | le nom, un clavier, et l'explication de ce qui manque | ChoralRoot, X0X, FIZZ, FM1 Open ; les firmwares fm1-base avec `companion = true` sans réglages déclarés |
 | E. Rien | des notes MIDI | un clavier et les notes reçues | Fune par MIDI (il ignore le SysEx) ; firmware sans réponse connue |
 
@@ -62,7 +64,7 @@ exacte. En D et E l'écran du synthé n'est pas lisible par USB, et aucune app n
 
 | Firmware | Constat |
 | --- | --- |
-| SLOOP, Melodee, Saadet, JIANT, Jangada, Hortator, CoralFlower, Stallion, Freitakt et le reste des 196 dépôts de la famille | C probable : leur `editor.c` a INFO, DESC et WATCH. À confirmer firmware par firmware |
+| SLOOP, Melodee, Saadet, JIANT, Jangada, Hortator, Stallion, Freitakt et le reste des 196 dépôts de la famille | C probable : leur `editor.c` a INFO, DESC et WATCH. À confirmer firmware par firmware |
 | Tribe, RocketOS, X0X-RMX, Fomnium et autres dérivés de X0X | sans doute D, comme X0X |
 | Polly, Boardwalk, Echofield, FM-Fam et 37 autres | A probable (`mirror = true`) |
 | FM-1 Again (`PolarPatch/FM-1-Again`) et `nullwave-cc/fm1` | C par fm1-base : les deux seuls trouvés avec une table de réglages |
@@ -73,7 +75,7 @@ leur code), les 11 dépôts qui n'ont pas pu être ouverts.
 
 **À lire ensuite**, dans l'ordre d'utilité pour le niveau C : `isod89/sloop-fm1` (base de toute une branche de dérivés),
 `keremimo/melodee` et `keremimo/saadet`, `juanjiant-bit/JIANT`, `zednaked/jangada`, `DeadActive/hortator`,
-`FicusFicusov/CoralFlower`, `EberonLtd/stallion-fm1`. Pour reconnaître et relier : `charlesvestal/fm1-reader` (`PROTOCOL.md`),
+`EberonLtd/stallion-fm1`. Pour reconnaître et relier : `charlesvestal/fm1-reader` (`PROTOCOL.md`),
 `hugelton/felucca-bsp` (`chip/ota.c`). Annuaire : `aroum/fm1-custom-fw`.
 
 ## 3 bis. RemoteFM1, et ce que l'app Skiff permet déjà
@@ -142,6 +144,23 @@ sur Felucca et SLOOP en plus de Skiff ; étape 5 ensuite ; étapes 4 et 6 mises 
 
 Limite à accepter : X0X, FIZZ, ChoralRoot, Fune et la plupart des firmwares bâtis sur fm1-base ne décrivent pas leurs réglages. Pour eux il
 n'y aura pas d'écran automatique, sauf si leur auteur ajoute la table `APP_PARAMS`.
+
+## 3 ter. Quatre firmwares lus de près (29 décembre 2026)
+
+| Firmware | Source lue | Ce qu'il permet |
+| --- | --- | --- |
+| SLOOP 2.8.5 | `isod89/sloop-fm1` | C. Décrit tout. 4 pistes, la 4e est la batterie (son numéro de moteur est le nombre de moteurs). Types 14 (swing) et 15 (passe-bas / passe-haut) à lui |
+| FMini-1 2.6.9 | `ruppert/fmini-1` | C, avec une fiche. Se dit « FELUCCA v1.6.1 » : la balise `47` et le moteur FMINI le reconnaissent. Beaucoup de descripteurs sont des restes de Felucca que rien ne lit ; on suit donc les pages de son écran. Ondes, gammes de fréquence, mélangeur et interrupteurs passent par 82 (lire) et 83 (écrire). Ne jamais envoyer 85 à 88 |
+| OberVave 4.0 | `zvenson/obervave` | Ni descripteurs ni protocole Felucca. Accepte chaque réglage en MIDI (CC), sans dire ses valeurs : « ? » jusqu'au premier geste. Il ne répond ni à INFO ni au lecteur d'écran ; sa propre question (`F0 7D 4F 42 00 F7`, lecture seule) ne part que si la personne dit que c'est lui |
+| CoralFlower | `FicusFicusov/CoralFlower` | D. INFO répond, mais annonce 0 moteur et 0 réglage. Son dépôt garde un `editor.c` qu'il ne compile pas |
+
+CoralFlower montre la limite du compte de 196 dépôts : un `editor.c` présent n'est pas toujours utilisé. Ce compte est un maximum.
+
+Les groupes de fonctions se reconnaissent au nom **et** au type (`tous/groupes.js`) : tous ceux de SLOOP, Felucca et Skiff se forment sans page écrite
+pour eux. Skiff écrit ses noms en entier, les autres en abrégé : une table de synonymes suffit. Ce qui n'a pas de groupe va dans « Autres ».
+Les réglages communs non reconnus (canaux MIDI, synchro) et les actions (LOAD, SAVE, INIT) ne sont jamais montrés ni envoyés.
+
+Reste à faire : essayer sur un vrai FM-1, firmware par firmware.
 
 ## 4. Les règles de sécurité
 
@@ -261,11 +280,12 @@ JavaScript sans compilation, comme le reste. Ne pas modifier le comportement des
 | --- | --- |
 | `tous/lien.js` | port, une demande à la fois, pushes. Partir de `midi.js` (`Link`, `ports`) |
 | `tous/reconnaitre.js` | INFO, balises, choix de la fiche et du niveau |
-| `tous/fiches/*.js` | une fiche par firmware : codage des ids, commandes permises, table des types, pages |
+| `tous/fiches.js` | une fiche par firmware : codage des ids, commandes permises, table des types, pages |
 | `tous/modele.js` | la forme commune : pistes, pages, réglages, valeurs. L'écran ne connaît que ça |
 | `tous/dessins.js` | la table de la section 6. Partir de `v2/kit.js` |
 | `tous/miroir.js` | décodeur du miroir et touches à distance |
-| `tous/faux/*.js` | faux synthés qui répondent comme chaque firmware, pour tester sans matériel |
+| `tous/groupes.js` | reconnaître les groupes de fonctions |
+| `tous/faux/` | faux synthés qui répondent comme chaque firmware, pour tester sans matériel |
 
 Ajouter un firmware de la famille Felucca doit se faire en écrivant une fiche, sans toucher à l'écran.
 
