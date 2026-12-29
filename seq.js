@@ -240,13 +240,12 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
   }
   const st = ({ detail: { t, i } }) => { if (tab > 1) return; if (roll()) { if (t === zoom) rf ||= requestAnimationFrame(() => { rf = 0; if (roll()) { if (!fing.size && lost()) lay(); else all(); marks(); latch(); sync(); } }); return; } if (i >> 4 !== mem.pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
   dev.addEventListener("step", st); dev.addEventListener("head", heads); const gl = () => { pat?.mix(); marks(); }; dev.addEventListener("glane", gl); dev.addEventListener("play", started); draw();
-  // la note qui vient de sonner allume sa ligne : fort si c'est un doigt, à peine si c'est le motif. Une opacité, rien d'autre n'est redessiné
-  const lamps = new Map(); function ring(t, n) {
-    if (t !== zoom || tab > 1 || dev.mute[t] || !rows.length) return; let y = rows.findIndex((r) => r.l !== undefined ? r.l === lane(n) : r.note === n); let far = "";
-    if (y < 0) { if (rows[0].note === undefined) return; const up = n > rows[0].note; far = up ? "▲ " : "▼ "; y = up ? 0 : rows.length - 1; }      // hors de vue : au bord, avec son nom
-    const s = dev.playing && dev.steps[t][dev.head[t]], own = s && s.time !== 2 && performance.now() - (dev.ktime || -1e4) > 150 && (rows[y].l !== undefined ? hits(s) >> rows[y].l & 1 : s.time === 1 || s.notes.includes(n));
-    let e = lamps.get(y); if (!e?.isConnected) { e = el("div", "lamp"); lamps.set(y, e); grid.append(e); } e.style.top = `${y / rows.length * 100}%`; e.style.height = `${100 / rows.length}%`; e.style.setProperty("--c", col[t]); e.textContent = own ? "" : rows[y].l !== undefined ? LANES[rows[y].l] : far + name(n);
-    e.a?.cancel(); e.a = e.animate([{ opacity: own ? .35 : 1 }, { opacity: 0 }], { duration: own ? 160 : 420, easing: "ease-out" });
+  // la note que tu joues : le nom de sa voie (ou sa touche du clavier) réagit sur place. Rien sur la grille, et rien quand c'est le motif qui joue
+  function ring(t, n) {
+    if (t !== zoom || tab > 1 || wipe || dev.mute[t]) return; const y = rows.findIndex((r) => r.l !== undefined ? r.l === lane(n) : r.note === n), e = names[y], kit = drum(t); if (!e) return;
+    // (un pas décalé par NUDGE sonne avant ou après son numéro : les voisins comptent aussi)
+    const L = len(t), h = dev.head[t], has = (s) => !!s && s.time !== 2 && !!(kit ? hits(s) >> rows[y].l & 1 : s.time === 1 || s.notes.includes(n)); if (dev.playing && h >= 0 && performance.now() - (dev.ktime || -1e4) > 150 && [h, (h + 1) % L, (h + L - 1) % L].some((i) => has(dev.steps[t][i]))) return;
+    e.an?.cancel(); const o = { duration: 380, easing: "ease-out" }; e.an = kit ? e.animate([{ color: "#fff", transform: "scale(1.18)" }, { color: "#fff", offset: .4 }, { transform: "none" }], o) : e.animate([{ background: col[t] }, { background: col[t], offset: .4 }, {}], { ...o, pseudoElement: "::before" });
   }
   return { ring, off() { pat?.off(); clearTimeout(ls); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); dev.removeEventListener("play", started); cancelAnimationFrame(rf); }, mix, track(i) { if (six && tab < 2) { six = false; if (dev.sel === i) draw(); } }, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; if (o < 2 && i < 2 && i >= 0 && !six) { if (i !== o) front(i, true); return; } setTab(i); if (o !== tab) draw(); } };
 }
