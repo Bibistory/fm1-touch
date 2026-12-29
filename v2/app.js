@@ -51,7 +51,7 @@ async function connect(isDemo) {
 function listen() {
   const on = (n, f) => dev.addEventListener(n, (e) => f(e.detail)); let usr = false;
   on("head", () => { if (view === "son") vizHead(); if (view === "mix" && mixAt === 4) mixUI.head(); });
-  on("rung", (t) => { if (view === "son" && t === dev.sel) vizHead(); ring(t); }); on("heard", (e) => { if (view === "arp") arpHear(e); }); on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); });
+  on("rung", (t) => { if (view === "son" && t === dev.sel) vizHead(); ring(t); if (view === "seq") seqUI?.ring(t, dev.last); }); on("heard", (e) => { if (view === "arp") arpHear(e); }); on("cursor", (c) => { if (view === "seq") seqUI?.cursor(c); });
   on("changed", ({ x }) => {
     if (x === E && usr !== !!dev.eng.usr) { usr = !usr; if (view === "son") page(true); } if (x === P.ROOT || x === P.SCALE) sndSync(); if (x === 135) tabs(); seen = [x, performance.now()];
     if (view === "arp") arpTurn(); else if (view === "mix") mixTurn(); else if (view === "son") sonTurn(); paint.get(x)?.(); if (x >= E && x < E + 8) paint.get("fm")?.(); mixPaint();
