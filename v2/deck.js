@@ -70,8 +70,15 @@ export function buildDeck(root, { dev, kit, paint, say, pages, cur, open }) {
     const vz = buildViz(dev, { el, pick: (p, x, n) => pick(p, x, n, undefined, "all") }, scl ? "scl" : "fx"); A.append(vz.el);
     // le chemin du son dans Skiff (fx.c mix_part) : quatre effets l'un après l'autre, puis trois envois côte à côte
     if (fx && q.t === "Mix") {
-      const C = el("div", "chn", "<div></div><div></div>"); C.setAttribute("aria-label", "Le chemin du son : Drive, Insert, Slicer, Duck, puis Chorus, Delay et Reverb en parallèle"); C.setAttribute("role", "group"); A.append(C);
-      [["Drive", "Insert", "Slicer", "Duck"], ["Chorus", "Delay", "Reverb"]].forEach((l, r) => l.forEach((n) => { const b = el("button", "", n), x = SW[n][0], c = SENDS.indexOf(x); b.style.setProperty("--c", c < 0 ? "var(--t)" : `var(--k${c + 1})`); b.onclick = () => open(pages.find((p) => p.t === n)); C.children[r].append(b); tie(x, () => { b.classList.toggle("lit", !!v(x)); b.setAttribute("aria-label", `${n}, ${v(x) ? "en marche" : "coupé"}`); }); }));
+      // un fil continu : un effet coupé le laisse passer, son nom dessous. Les envois en marche reçoivent leur copie par le haut, et tout finit au rond, la sortie
+      const C = el("div", "chn", '<svg aria-hidden="true"><path/><circle r="6"/></svg><div></div><div></div>'), [pa, dot] = C.firstChild.children; C.setAttribute("aria-label", "Le chemin du son : Drive, Insert, Slicer, Duck, puis Chorus, Delay et Reverb en parallèle, puis la sortie"); C.setAttribute("role", "group"); A.append(C); let raf = 0;
+      const bs = [["Drive", "Insert", "Slicer", "Duck"], ["Chorus", "Delay", "Reverb"]].map((l, r) => l.map((n) => { const b = el("button", "", n), c = SENDS.indexOf(SW[n][0]); b.style.setProperty("--c", c < 0 ? "var(--t)" : `var(--k${c + 1})`); b.onclick = () => open(pages.find((p) => p.t === n)); C.children[r + 1].append(b); return b; }));
+      const wire = () => {
+        raf = 0; const o = C.getBoundingClientRect(), at = (b) => { const r = b.getBoundingClientRect(); return [r.left - o.left, r.right - o.left, r.top - o.top, r.bottom - o.top]; }, X = o.width - 7, [, dr, y0, y1] = at(bs[0][3]), y = y0 + 7, on = bs[1].filter((b) => b.classList.contains("lit")).map(at), F = dr + 7; if (o.width < 50) return;
+        let d = `M0 ${y}H${X}`; const mid = (b) => (b[0] + b[1]) / 2; if (on.length) { const [, , t, e] = on[0], h = (y1 + t) / 2; d += `V${e + 5}H${mid(on[0])}M${F} ${y}V${h}H${mid(on[0])}` + on.map((b) => `M${mid(b)} ${h}V${t}M${mid(b)} ${e}V${e + 5}`).join(""); } else d += `V${y1 + 12}`;
+        pa.setAttribute("d", d); dot.setAttribute("cx", X); dot.setAttribute("cy", y1 + 12);
+      }, draw = () => { raf ||= requestAnimationFrame(wire); };
+      bs.flat().forEach((b) => tie(SW[b.textContent][0], () => { const o = !!v(SW[b.textContent][0]); b.classList.toggle("lit", o); b.setAttribute("aria-label", `${b.textContent}, ${o ? "en marche" : "coupé"}`); draw(); })); new ResizeObserver(draw).observe(C);
     }
     if (q.t === "Insert") { const g = bar("MIX", { get: () => v(P.IMIX) / 127, set: (n) => set(P.IMIX, Math.round(cl(n) * 127)), text: () => [Math.round(v(P.IMIX) / 1.27), "%"] }); A.append(g.e); tie(P.IMIX, g.sh); tie(P.ITYPE, () => g.e.classList.toggle("out", !v(P.ITYPE))); }
     // les potards tiennent les réglages communs du chorus ; la dose de la piste, elle, se règle au doigt
