@@ -46,8 +46,9 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
   const inKey = (t, n) => { const p = dev.t[t].p, sc = SCALES[p[P.SCALE]] || SCALES[0]; return sc.length > 11 ? !BLACK.includes(n % 12) : sc.includes((n - p[P.ROOT] + 144) % 12); };
   // une note posée hors de vue : la vue s'ouvre, sauf si le doigt l'a placée
   // pendant une prise, elle s'ouvre toujours : ce qu'on joue doit se voir
+  let held4 = -1e5; const seek = () => performance.now() - held4 < 6000;      // la vue vient de suivre une note jouée : la laisser là un moment
   const lost = () => {
-    if (!rows.length || top !== null && !dev.armed) return false; const was = top; top = null; const q = noteRows(zoom), v = usedOf(zoom), hid = (a, b) => v.filter((k) => k > a || k < b).length;
+    if (!rows.length || seek() || top !== null && !dev.armed) return false; const was = top; top = null; const q = noteRows(zoom), v = usedOf(zoom), hid = (a, b) => v.filter((k) => k > a || k < b).length;
     const l = !(q.n === rows.length && q.rows[0] === rows[0].note) && (hid(rows[0].note, rows.at(-1).note) > hid(q.rows[0], q.rows.at(-1)) || was === null && (big || late)); if (!l) top = was; return l;
   };
   // fait glisser la vue de k lignes sans rien reconstruire
@@ -109,7 +110,7 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
     if (!map) return; const t = zoom, L = len(t), n = Math.ceil(L / 16), svg = map.src ? map.src() : mini(dev.steps[t], L, drum(t))[0], h = dev.head[t], u = map.children[1]; if (svg !== map.sig) { map.sig = svg; const g = map.firstChild; g.setAttribute("viewBox", `0 0 ${n * 16} 100`); g.innerHTML = svg; }
     u.hidden = h < 0; u.style.left = `${(h + .5) / n / 16 * 100}%`; [...map.querySelectorAll("button")].forEach((b, i) => b.setAttribute("aria-pressed", i === mem.pg)); head.querySelector(".fol")?.setAttribute("aria-pressed", follow);
   }
-  function turn(i) { mem.pg = i; if (tab === 3) { pat.mix(); return sync(); } if (roll() && top !== null && usedOf(zoom, i * 16, i * 16 + 16).some((n) => n > rows[0].note || n < rows.at(-1).note)) { top = null; lay(); } else if (roll() && lost()) lay(); else all(); tags = ""; latch(); heads(); pat?.mix(); sync(); }
+  function turn(i) { mem.pg = i; if (tab === 3) { pat.mix(); return sync(); } if (roll() && top !== null && !seek() && usedOf(zoom, i * 16, i * 16 + 16).some((n) => n > rows[0].note || n < rows.at(-1).note)) { top = null; lay(); } else if (roll() && lost()) lay(); else all(); tags = ""; latch(); heads(); pat?.mix(); sync(); }
   const started = () => { if (dev.playing) { follow = true; sync(); } };
   // les notes d'un synthé, liaisons dépliées : une note longue se voit sur tous ses pas
   let W = null, rf = 0; const roll = () => zoom !== null && tab < 2 && !drum(zoom), all = () => { W = roll() ? notesOf(Array.from({ length: len(zoom) }, (_, i) => dev.steps[zoom][i] || REST), len(zoom)) : null; rows.forEach((_, y) => { for (let x = 0; x < 16; x++) paint(y, x); }); more(); };
@@ -240,12 +241,26 @@ export function buildSeq(dev, { spk, col, el, say, launch, drag, fader, pick, ti
   }
   const st = ({ detail: { t, i } }) => { if (tab > 1) return; if (roll()) { if (t === zoom) rf ||= requestAnimationFrame(() => { rf = 0; if (roll()) { if (!fing.size && lost()) lay(); else all(); marks(); latch(); sync(); } }); return; } if (i >> 4 !== mem.pg) return; rows.forEach((r, y) => { if (r.t === t) paint(y, i & 15); }); latch(); };
   dev.addEventListener("step", st); dev.addEventListener("head", heads); const gl = () => { pat?.mix(); marks(); }; dev.addEventListener("glane", gl); dev.addEventListener("play", started); draw();
-  // la note que tu joues : le nom de sa voie (ou sa touche du clavier) réagit sur place. Rien sur la grille, et rien quand c'est le motif qui joue
-  function ring(t, n) {
-    if (t !== zoom || tab > 1 || wipe || dev.mute[t]) return; const y = rows.findIndex((r) => r.l !== undefined ? r.l === lane(n) : r.note === n), e = names[y], kit = drum(t); if (!e) return;
-    // (un pas décalé par NUDGE sonne avant ou après son numéro : les voisins comptent aussi)
-    const L = len(t), h = dev.head[t], has = (s) => !!s && s.time !== 2 && !!(kit ? hits(s) >> rows[y].l & 1 : s.time === 1 || s.notes.includes(n)); if (dev.playing && h >= 0 && performance.now() - (dev.ktime || -1e4) > 150 && [h, (h + 1) % L, (h + L - 1) % L].some((i) => has(dev.steps[t][i]))) return;
-    e.an?.cancel(); const o = { duration: 380, easing: "ease-out" }; e.an = kit ? e.animate([{ color: "#fff", transform: "scale(1.18)" }, { color: "#fff", offset: .4 }, { transform: "none" }], o) : e.animate([{ background: col[t] }, { background: col[t], offset: .4 }, {}], { ...o, pseudoElement: "::before" });
+  // la note que tu joues : le nom de sa voie (ou sa touche du clavier) réagit sur place. Rien sur la grille, et rien quand c'est le motif qui joue :
+  // en lecture, il faut qu'une touche du FM-1 vienne d'être enfoncée (elle peut s'annoncer juste après sa note)
+  const finger = () => performance.now() - (dev.ktime || -1e4) < 250;
+  function ring(t, n) { if (t !== zoom || tab > 1 || wipe || dev.mute[t]) return; if (!dev.playing || finger()) return played(t, n); setTimeout(() => { if (finger() && t === zoom && tab < 2 && !wipe && grid.isConnected) played(t, n); }, 100); }
+  function played(t, n) {
+    const kit = drum(t); if (!kit && goTo(t, n)) return; glow(kit ? lane(n) : rows.findIndex((r) => r.note === n), t, kit);
   }
-  return { ring, off() { pat?.off(); clearTimeout(ls); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); dev.removeEventListener("play", started); cancelAnimationFrame(rf); }, mix, track(i) { if (six && tab < 2) { six = false; if (dev.sel === i) draw(); } }, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; if (o < 2 && i < 2 && i >= 0 && !six) { if (i !== o) front(i, true); return; } setTab(i); if (o !== tab) draw(); } };
+  function glow(y, t, kit) {
+    const e = names[y]; if (!e) return; e.an?.cancel(); const o = { duration: 380, easing: "ease-out" };
+    e.an = kit ? e.animate([{ color: "#fff", transform: "scale(1.18)" }, { color: "#fff", offset: .4 }, { transform: "none" }], o) : e.animate([{ background: col[t] }, { background: col[t], offset: .4 }, {}], { ...o, pseudoElement: "::before" });
+  }
+  // jouée hors de vue, elle vient au milieu : la vue glisse jusqu'à elle. Un arpège ou une note du motif ne la font pas bouger
+  let to = null, gf = 0;
+  function goTo(t, n) {
+    if (fing.size || !rows.length || rows[0].note === undefined) return false; const { all: l, n: c, i: at } = noteRows(t), i0 = to ?? at, k = l.indexOf(n); if (k < 0 || k <= i0 && k > i0 - c) return to !== null;
+    if (dev.t[t].p[P.AMODE] && !finger()) return false; const h = dev.head[t], L = len(t); if (dev.playing && h >= 0 && [h, (h + 1) % L, (h + L - 1) % L].some((i) => dev.steps[t][i]?.time !== 2 && dev.steps[t][i]?.notes.includes(n))) return false;
+    // un accord qui tient dans la vue : son milieu
+    const ns = dev.rung[t].ns, lo = Math.min(...ns), hi = Math.max(...ns), m = ns.length > 1 && hi - lo < c - 1 ? k + Math.round((lo + hi) / 2) - n : k;
+    cancelAnimationFrame(gf); to = Math.max(c - 1, Math.min(l.length - 1, m + (c >> 1))); held4 = performance.now(); const t0 = performance.now(), ms = matchMedia("(prefers-reduced-motion:reduce)").matches ? 0 : 240; let cur = at;
+    const f = (now) => { if (zoom !== t || tab > 1 || fing.size || !grid.isConnected) { to = null; return; } const u = ms ? Math.min(1, Math.max(0, now - t0) / ms) : 1, v = Math.round(at + (to - at) * (1 - (1 - u) ** 3)); if (v !== cur) slide(cur = v); if (u < 1) gf = requestAnimationFrame(f); else { to = null; glow(rows.findIndex((r) => r.note === n), t, false); } }; gf = requestAnimationFrame(f); return true;
+  }
+  return { ring, off() { pat?.off(); clearTimeout(ls); dev.removeEventListener("step", st); dev.removeEventListener("head", heads); dev.removeEventListener("glane", gl); dev.removeEventListener("play", started); cancelAnimationFrame(rf); cancelAnimationFrame(gf); }, mix, track(i) { if (six && tab < 2) { six = false; if (dev.sel === i) draw(); } }, cursor: (c) => pat?.cursor(c), show(i) { const o = tab; if (o < 2 && i < 2 && i >= 0 && !six) { if (i !== o) front(i, true); return; } setTab(i); if (o !== tab) draw(); } };
 }
