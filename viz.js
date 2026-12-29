@@ -24,25 +24,26 @@ export function buildViz(dev, { el, pick }, kind) {
   const v = (i) => dev.val(G + i), txt = (i) => show(dev.dsc(G + i), v(i)).filter(Boolean).join(" ");
   const text = (s, X, Y, c, al = "left") => { x.fillStyle = c; x.textAlign = al; x.fillText(s, X, Y); }, box = (X, Y, w, h, c) => { x.fillStyle = c; x.fillRect(X, Y, w, h); };
   const line = (p, w, c, dash = []) => { x.beginPath(); p.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.lineWidth = w; x.strokeStyle = c; x.setLineDash(dash); x.stroke(); x.setLineDash([]); };
+  const MG = V2 ? 0 : 14;                    // version 2 : les dessins vont d'un bord à l'autre du bloc
   // le coup direct, puis un écho tous les TIME : le premier haut comme MIX, chacun plus bas selon FEEDBACK, plus ou moins clair selon COLOR
   const delay = ([kt, kf, kc, km], am) => {
-    const tap = TAP[v(4)] || 12, win = Math.max(96, tap * 4), u = win > 96 ? 96 : 24, n = win / u, L = 14, w = W - 28, base = H - 26, top = 66, h1 = base - top, X = (s) => L + s * w / win, bw = Math.max(3, Math.min(16, X(tap) - L - 4));
+    const tap = TAP[v(4)] || 12, win = Math.max(96, tap * 4), u = win > 96 ? 96 : 24, n = win / u, L = MG, w = W - 2 * MG, base = H - 26, top = 66, h1 = base - top, X = (s) => L + s * w / win, bw = Math.max(3, Math.min(16, X(tap) - L - 4));
     for (let i = 0; i < n; i++) { box(X(i * u), base + 3, 2, 5, DIM); if (n <= 8 || i % 4 === 0) text(String(i + 1), X(i * u), H - 5, DIM); }
-    box(L, top, bw, h1, INK); let h = am; const e = []; for (let i = 1; X(i * tap) + bw <= W - 6 && h > .012 && i < 40; i++, h *= v(5) * 230 / 32768) e.push([X(i * tap), base - h * h1]);
+    box(L, top, bw, h1, INK); let h = am; const e = []; for (let i = 1; X(i * tap) + bw <= W - (V2 ? 0 : 6) && h > .012 && i < 40; i++, h *= v(5) * 230 / 32768) e.push([X(i * tap), base - h * h1]);
     x.globalAlpha = .3 + .7 * v(6) / 127; for (const [a, y] of e) box(a, y, bw, base - y, kc); x.globalAlpha = 1;
     if (e.length) { line(e.map(([a, y]) => [a + bw / 2, y]), 3, kf, [6, 5]); box(e[0][0] - 2, e[0][1] - 3, bw + 4, 6, km); }
     const a = L + bw / 2, b = Math.min(W - 10, X(tap) + bw / 2); line([[a, 60], [a, 54], [b, 54], [b, 60]], 3, kt); text(txt(4), b + 7 > W - 40 ? b - 7 : b + 7, 60, kt, b + 7 > W - 40 ? "right" : "left");
   };
   // version 2, page Mix de FX : un coup, et ce que chaque potard lui ajoute, dans sa couleur
   const chain = () => {
-    const [d, c, e, r] = [P.DIST, P.CHOR, P.DLY, P.REV].map((i) => Math.sqrt(pv(i) / 127)), tap = TAP[v(4)] || 12, win = Math.max(96, tap * 4), L = 14, w = W - 28, base = H - 8, h = base - 14, bw = 15, X = (s) => L + s * w / win;
+    const [d, c, e, r] = [P.DIST, P.CHOR, P.DLY, P.REV].map((i) => Math.sqrt(pv(i) / 127)), tap = TAP[v(4)] || 12, win = Math.max(96, tap * 4), L = MG, w = W - 2 * MG, base = H - (V2 ? 1 : 8), h = base - MG, bw = 15, X = (s) => L + s * w / win;
     x.fillStyle = K[3]; x.globalAlpha = .6; for (let i = 0; i <= w && r; i++) { const a = r * h * .8 * Math.exp(-i / w * (4.5 - v(8) * 3 / 127)); x.fillRect(L + i, base - a, 1.3, a); } x.globalAlpha = 1;
-    if (e) for (let i = 1, a = e * h * .85; X(i * tap) + bw <= W - 6 && a > 2 && i < 40; i++, a *= v(5) * 230 / 32768) box(X(i * tap), base - a, bw, a, K[2]);
+    if (e) for (let i = 1, a = e * h * .85; X(i * tap) + bw <= W - (V2 ? 0 : 6) && a > 2 && i < 40; i++, a *= v(5) * 230 / 32768) box(X(i * tap), base - a, bw, a, K[2]);
     if (c) box(L + bw + 3, base - h * .9 * c, bw * .6, h * .9 * c, K[1]); box(L, base - h, bw, h, INK); if (d) box(L, base - h, bw, h * d, K[0]); box(L, base, w, 1, LINE);
   };
   // les premières réflexions, puis la queue : SIZE sa longueur, DAMP ce qu'il lui enlève en haut, SPRING son ressort
   const reverb = ([kt, ks, kd], am) => {
-    const ty = v(24), base = H - 12, top = 44, h = base - top, L = 14, T = L + 38, w = W - T - 12, len = (40 + v(8) * 144 / 127) * (ty === 2 ? 2 : 1), dim = (20 + v(9) * 60 / 127) / 100;
+    const ty = v(24), base = H - (V2 ? 1 : 12), top = 44, h = base - top, L = MG, T = L + 38, w = W - T - (V2 ? 0 : 12), len = (40 + v(8) * 144 / 127) * (ty === 2 ? 2 : 1), dim = (20 + v(9) * 60 / 127) / 100;
     [84, 60, 72, 46, 52].forEach((e, i) => box(L + i * 7, base - h * e / 84, 4, h * e / 84, INK));
     for (let i = 0; i <= w; i++) { const a = am * h * (1 - 3 / len) ** (i * 184 / w), f = 1 - .6 * i / w; x.globalAlpha = f * .4; box(T + i, base - a, 1.3, a * dim, kd); x.globalAlpha = f; box(T + i, base - a * (1 - dim), 1.3, a * (1 - dim), ks); } x.globalAlpha = 1;
     text(txt(24), L, 26, kt); if (ty === 1) line(Array.from({ length: W - 86 }, (_, i) => [72 + i, 21 + 6 * Math.sin(i * .36)]), 2.5, kt);
@@ -50,53 +51,53 @@ export function buildViz(dev, { el, pick }, kind) {
   // FLANGER et PHASER : ce qui passe, du grave à l'aigu (ui_pgraph.c pg_cho_resp)
   const resp = (m, i, d, f) => { if (m === 1) { const c = Math.abs(Math.cos(i / 216 * Math.PI * (4 + Math.floor(d * 6 / 127)))); return (c * (127 - f) + c ** 4 * f) / 127 * (127 + f) / 127; } let h = 1; for (const k of [66, 150]) { const a = i - k, w = 10 + d / 8, r = a - (a < 0 ? -2 : 2) * w; h += -.92 * w * w / (w * w + a * a) + f / 256 * w * w / (w * w + r * r); } return Math.max(0, h); };
   const chorus = () => {
-    const m = v(25), d = v(11), f = v(26), L = 14, w = W - 28, n = 120, P = (g) => Array.from({ length: n + 1 }, (_, i) => [L + i * w / n, g(i / n)]);
+    const m = v(25), d = v(11), f = v(26), L = MG, w = W - 2 * MG, n = 120, P = (g) => Array.from({ length: n + 1 }, (_, i) => [L + i * w / n, g(i / n)]);
     text(txt(25), L, 26, K[2]);
-    if (m) { const base = H - 34, h = (base - 44) / 2, y = (t) => base - resp(m, t * 216, d, f) * h, p = P(y); x.beginPath(); x.moveTo(L, base); p.forEach(([a, b]) => x.lineTo(a, b)); x.lineTo(W - 14, base); x.fillStyle = K[1] + "38"; x.fill(); box(L, base - h, w, 2, LINE); line(p, 4, K[1]); text("grave", L, H - 12, DIM); text("aigu", W - 14, H - 12, DIM, "right"); if (f) text("feedback " + txt(26), W - 14, 26, K[3], "right"); return; }
-    const c = H / 2 + 10, A = d / 127 * (H / 2 - 46), cy = 1 + v(10) * 5 / 127, B = A * f / 127; line([[L, c], [W - 14, c]], 3, INK);
+    if (m) { const base = H - 34, h = (base - 44) / 2, y = (t) => base - resp(m, t * 216, d, f) * h, p = P(y); x.beginPath(); x.moveTo(L, base); p.forEach(([a, b]) => x.lineTo(a, b)); x.lineTo(W - MG, base); x.fillStyle = K[1] + "38"; x.fill(); box(L, base - h, w, 2, LINE); line(p, 4, K[1]); text("grave", L, H - 12, DIM); text("aigu", W - MG, H - 12, DIM, "right"); if (f) text("feedback " + txt(26), W - MG, 26, K[3], "right"); return; }
+    const c = H / 2 + 10, A = d / 127 * (H / 2 - 46), cy = 1 + v(10) * 5 / 127, B = A * f / 127; line([[L, c], [W - MG, c]], 3, INK);
     if (f) line(P((t) => c - B * Math.sin(2 * Math.PI * (t * cy - .1875))), 3, K[3], [5, 5]); line(P((t) => c - A * Math.sin(2 * Math.PI * t * cy)), 5, K[1]);
-    const e = L + w / cy; line([[L, H - 26], [L, H - 20], [e, H - 20], [e, H - 26]], 3, K[0]); text(txt(10), W - 14, 26, K[0], "right");
+    const e = L + w / cy; line([[L, H - 26], [L, H - 20], [e, H - 20], [e, H - 26]], 3, K[0]); text(txt(10), W - MG, 26, K[0], "right");
   };
   // une mesure : les temps en blanc, les contretemps retardés par SWING, un repère où ils tomberaient tout droit
   const global = () => {
-    const sw = v(1), L = 14, c = (W - 28) / 16, bw = Math.max(5, c * .56), base = H - 30, h = base - 84, now = dev.playing && dev.tick !== null ? Math.floor(dev.tick / 6) % 16 : -1;
-    text(String(v(0)), L, 44, K[0]); const bx = L + x.measureText(String(v(0))).width + 6; x.font = `600 ${WIDE}17px ${FACE},sans-serif`; text("BPM", bx, 44, DIM); text(`SWING ${50 + Math.floor(sw / 5)}:${50 - Math.floor(sw / 5)}`, W - 14, 44, K[1], "right");
+    const sw = v(1), L = MG, c = (W - 2 * MG) / 16, bw = Math.max(5, c * .56), base = H - 30, h = base - 84, now = dev.playing && dev.tick !== null ? Math.floor(dev.tick / 6) % 16 : -1;
+    text(String(v(0)), L, 44, K[0]); const bx = L + x.measureText(String(v(0))).width + 6; x.font = `600 ${WIDE}17px ${FACE},sans-serif`; text("BPM", bx, 44, DIM); text(`SWING ${50 + Math.floor(sw / 5)}:${50 - Math.floor(sw / 5)}`, W - MG, 44, K[1], "right");
     for (let i = 0; i < 16; i++) { const X = L + i * c, a = i % 4 ? i % 2 ? 40 : 52 : 74, o = i % 2; if (o) box(X, base + 4, bw, 3, DIM); box(X + (o ? sw * .052 * c / 13 : 0), base - h * a / 74, bw, h * a / 74, i === now ? K[3] : o ? K[1] : i % 4 ? K[0] : INK); if (i % 4 === 0) text(String(i / 4 + 1), X, H - 8, DIM); }
   };
   // --- FX. pv : un réglage de la piste ; beat : où en est la lecture, en temps
   const pv = (i) => dev.val(i), pt = (i) => show(dev.dsc(i), pv(i)).filter(Boolean).join(" "), beat = () => dev.playing && dev.tick !== null ? Math.max(0, dev.tick) / 24 : null;
   // en haut la courbe (ce qui entre, ce qui sort), dessous l'onde : l'original en gris, ce qu'on entend en couleur
   const curve = (f, w, name, on, ca, cb) => {
-    text(name, 14, 24, on ? cb : DIM); const s = Math.min(W - 60, H * .5 - 30), X = (W - s) / 2, Y = 34, y = (o) => Y + s / 2 - cl(o, -1.05, 1.05) * s / 2; box(X, Y + s / 2, s, 1, LINE); box(X + s / 2, Y, 1, s, LINE); line([[X, Y + s], [X + s, Y]], 2, LINE);
+    text(name, MG, 24, on ? cb : DIM); const s = Math.min(W - 60, H * .5 - 30), X = (W - s) / 2, Y = 34, y = (o) => Y + s / 2 - cl(o, -1.05, 1.05) * s / 2; box(X, Y + s / 2, s, 1, LINE); box(X + s / 2, Y, 1, s, LINE); line([[X, Y + s], [X + s, Y]], 2, LINE);
     line(Array.from({ length: 121 }, (_, i) => [X + i * s / 120, y(on ? f(i / 60 - 1) : i / 60 - 1)]), 4, on ? ca : DIM);
-    const c = (Y + s + H) / 2 + 2, a = (H - Y - s) / 2 - 10, P = (g) => Array.from({ length: 177 }, (_, i) => [14 + i * (W - 28) / 176, c - cl(g(i), -1.1, 1.1) * a]); box(14, c, W - 28, 1, LINE); line(P((i) => .75 * Math.sin(i / 44 * Math.PI)), 2, on ? "#ffffff66" : INK); if (on) line(P((i) => w[Math.min(i, 175)]), 4, ca);
+    const c = (Y + s + H) / 2 + 2, a = (H - Y - s) / 2 - 10, P = (g) => Array.from({ length: 177 }, (_, i) => [MG + i * (W - 2 * MG) / 176, c - cl(g(i), -1.1, 1.1) * a]); box(MG, c, W - 2 * MG, 1, LINE); line(P((i) => .75 * Math.sin(i / 44 * Math.PI)), 2, on ? "#ffffff66" : INK); if (on) line(P((i) => w[Math.min(i, 175)]), 4, ca);
   };
   const drive = () => {
     const d = pv(P.DIST), ty = [1, 2, 3, 5, 4][pv(95)], cr = ty === 5, st = 2 ** Math.floor(d / 11) / 32768, mk = cr ? (32000 - d * 20) / 32768 : (30000 - d * 120) / 32768, g = 1 + d * d / 2048;
     const f = (x) => mk * (cr ? clip(5, x, st) : ty === 1 ? Math.tanh(x * g + .073) - Math.tanh(.073) : clip(ty, x * g)); curve(f, through(f, cr ? 1 << (d >> 5) : 1, cl((cr ? 32700 - d * 40 : 32000 - d * 95) + pv(96) * 150, 2000, 32700) / 32768), pt(95), d, K[0], K[1]);
-    if (d) text(cr ? `${16 - Math.floor(d / 11)} bits` : pt(P.DIST), W - 14, 24, K[0], "right"); else text("coupé", W - 14, 24, DIM, "right");
+    if (d) text(cr ? `${16 - Math.floor(d / 11)} bits` : pt(P.DIST), W - MG, 24, K[0], "right"); else text("coupé", W - MG, 24, DIM, "right");
   };
   const insert = () => {
     const ty = pv(P.ITYPE), a = pv(P.IA), b = pv(P.IB), c = pv(P.IC), m = pv(P.IMIX) / 127; if (ty < 6) {
       const lv = ty && ty < 5 ? 10 ** ((parseFloat(show(dev.dsc(P.IC), c)[0]) || (c ? 0 : -99)) / 20) : 1, st = 2 ** (15 - (a >> 3)) / 32768, f = (x) => x + ((ty === 5 ? clip(5, x, st) : clip(ty, x * (1 + a * a * 3 / 4096)) * lv) - x) * m;
-      curve(f, through(f, ty === 5 ? HOLD[b >> 3] : 1, ty ? lpk(ty === 5 ? c : b) : 1), ty ? pt(P.ITYPE) : "INSERT", ty && m, K[1], K[0]); if (!ty) text("coupé", W - 14, 24, DIM, "right"); else if (m < 1) text("mix " + pt(P.IMIX), W - 14, 24, DIM, "right"); return;
+      curve(f, through(f, ty === 5 ? HOLD[b >> 3] : 1, ty ? lpk(ty === 5 ? c : b) : 1), ty ? pt(P.ITYPE) : "INSERT", ty && m, K[1], K[0]); if (!ty) text("coupé", W - MG, 24, DIM, "right"); else if (m < 1) text("mix " + pt(P.IMIX), W - MG, 24, DIM, "right"); return;
     }
-    text(pt(P.ITYPE), 14, 24, K[0]); const L = 14, w = W - 28, y0 = 42, y1 = H - 30, h = y1 - y0;
+    text(pt(P.ITYPE), MG, 24, K[0]); const L = MG, w = W - 2 * MG, y0 = 42, y1 = H - 30, h = y1 - y0;
     if (ty === 9) {                          // du grave à l'aigu : ce qui passe ; la coupure en trait
       const q = 1 + b / 127 * 7, sh = c / 127, lp = cl(1 - 2 * sh, 0, 1), hp = cl(2 * sh - 1, 0, 1), bp = 1 - Math.abs(2 * sh - 1), cx = L + a / 127 * w, p = [];
       for (let i = 0; i <= 120; i++) { const u = 2 ** ((i / 1.2 - a / 1.27) / 9), de = Math.hypot(1 - u * u, u / q) || 1e-3; p.push([L + i * w / 120, cl(y1 - Math.log2(1 + (lp + hp * u * u + bp * u / q) / de) * h * .42, y0, y1)]); }
-      x.beginPath(); x.moveTo(L, y1); p.forEach(([i, j]) => x.lineTo(i, j)); x.lineTo(L + w, y1); x.fillStyle = K[1] + "38"; x.fill(); line([[cx, y0], [cx, y1]], 2, K[1], [5, 5]); line(p, 4, K[2]); text(pt(P.IA), W - 14, 24, K[1], "right"); text("grave", L, H - 10, DIM); text("aigu", W - 14, H - 10, DIM, "right"); return;
+      x.beginPath(); x.moveTo(L, y1); p.forEach(([i, j]) => x.lineTo(i, j)); x.lineTo(L + w, y1); x.fillStyle = K[1] + "38"; x.fill(); line([[cx, y0], [cx, y1]], 2, K[1], [5, 5]); line(p, 4, K[2]); text(pt(P.IA), W - MG, 24, K[1], "right"); text("grave", L, H - 10, DIM); text("aigu", W - MG, H - 10, DIM, "right"); return;
     }
     // PHASR et FLANG : les creux qui se promènent ; CHOR : la copie qui dérive autour du son direct. Le point : où en est le balayage
     const hz = parseFloat(show(dev.dsc(P.IA), a)[0]) || .5, ph = performance.now() / 1000 * Math.min(hz, 3) % 1, tr = (u) => { const s = 1 - Math.abs((u % 1) * 2 - 1) * 2; return ty === 7 ? (s + 1) ** 2 / 2 - 1 : ty === 8 ? Math.sin(u * 2 * Math.PI) : s; }, lo = y1 - h * .26, A = h * .2 * b / 127, T = Math.min(y1 - h * .56, lo - A - 12), now = tr(ph) * b / 127;
     if (ty === 8) { const c0 = (y0 + T) / 2, z = (T - y0) / 2 - 4, S = (o) => Array.from({ length: 101 }, (_, i) => [L + i * w / 100, c0 - z * Math.sin((i / 100 * 2 + o) * 2 * Math.PI)]); line(S(0), 3, INK); line(S(.1 + now * .12), 4, K[2]); }
     else { const p = Array.from({ length: 121 }, (_, i) => [L + i * w / 120, cl(T - resp(ty === 7 ? 1 : 2, i / 120 * 216 - (ty === 7 ? 0 : now * 40), ty === 7 ? 40 + (now + 1) * 35 : b, c) * (T - y0) / 1.9, y0, T)]); x.beginPath(); x.moveTo(L, T); p.forEach(([i, j]) => x.lineTo(i, j)); x.lineTo(L + w, T); x.fillStyle = K[2] + "38"; x.fill(); line(p, 4, K[2]); }
-    line(Array.from({ length: 101 }, (_, i) => [L + i * w / 100, lo - tr(i / 50) * A]), 3, K[1]); x.beginPath(); x.arc(L + ph * w / 2, lo - now * h * .2, 7, 0, 7); x.fillStyle = INK; x.fill(); text(pt(P.IA), W - 14, 24, K[1], "right"); if (c) text("retour " + pt(P.IC), L, H - 10, K[3]);
+    line(Array.from({ length: 101 }, (_, i) => [L + i * w / 100, lo - tr(i / 50) * A]), 3, K[1]); x.beginPath(); x.arc(Math.max(7, L + ph * w / 2), lo - now * h * .2, 7, 0, 7); x.fillStyle = INK; x.fill(); text(pt(P.IA), W - MG, 24, K[1], "right"); if (c) text("retour " + pt(P.IC), L, H - 10, K[3]);
   };
   // en haut les 16 temps du motif, dessous le son qu'il découpe ; STUT rejoue le dernier morceau ouvert
   const slicer = () => {
-    const mo = pv(P.SLCR), pat = SL_PAT[pv(P.SLPAT) - 1] || 0, dep = pv(P.SLDEPTH) / 127, r = pt(P.SLRATE), st = BEATS[r] || (r === "32T" ? 1 / 12 : .5), b = beat(), now = mo && b !== null ? Math.floor(b / st + 1e-6) % 16 : -1, L = 14, c = (W - 28) / 16, y1 = V2 ? H - 14 : H * .42, h = y1 - 38;
-    text(mo ? pt(P.SLCR) : "coupé", L, 24, mo ? K[0] : DIM); text(r, W - 14, 24, mo ? K[2] : DIM, "right"); let src = 0;
+    const mo = pv(P.SLCR), pat = SL_PAT[pv(P.SLPAT) - 1] || 0, dep = pv(P.SLDEPTH) / 127, r = pt(P.SLRATE), st = BEATS[r] || (r === "32T" ? 1 / 12 : .5), b = beat(), now = mo && b !== null ? Math.floor(b / st + 1e-6) % 16 : -1, L = MG, c = (W - 2 * MG + (V2 ? 3 : 0)) / 16, y1 = V2 ? H - 9 : H * .42, h = y1 - 38;
+    text(mo ? pt(P.SLCR) : "coupé", L, 24, mo ? K[0] : DIM); text(r, W - MG, 24, mo ? K[2] : DIM, "right"); let src = 0;
     const mid = (y1 + 14 + H - 8) / 2, a = (H - 8 - y1 - 14) / 2, wav = (k, u) => Math.exp(-2.2 * ((k % 4 + u) / 4)) * (.75 + .25 * Math.sin(k * 2.1)) * (.35 + .65 * Math.abs(Math.sin((k + u) * 9)));
     for (let k = 0; k < 16; k++) {
       const on = pat >> k & 1, X = L + k * c; if (on) src = k; const cc = !mo ? DIM : k === now ? INK : K[1], v0 = mo === 2 ? 1 : 1 - dep; x.globalAlpha = on ? 1 : .35; if (on || mo !== 2) box(X, y1 - (on ? h : Math.max(3, h * v0)), c - 3, on ? h : Math.max(3, h * v0), cc); else { x.globalAlpha = .3 + .5 * dep; for (let y = y1 - h; y < y1; y += 5) box(X, y, c - 3, 2, K[3]); } x.globalAlpha = 1;
@@ -106,7 +107,7 @@ export function buildViz(dev, { el, pick }, kind) {
   };
   // le volume de la piste sur quatre temps : il plonge à chaque coup de la piste BY (sur une batterie, son KICK)
   const duck = () => {
-    const by = pv(92), t = by - 1, on = by && t !== dev.sel, L = 14, w = W - 28, y0 = 44, y1 = H - 48, h = y1 - y0, X = (q) => L + q / 4 * w; text(on ? `sous ${pt(92)}` : by ? "sa propre piste" : "coupé", L, 26, on ? K[0] : DIM); if (on) text(pt(94), W - 14, 26, K[2], "right");
+    const by = pv(92), t = by - 1, on = by && t !== dev.sel, L = MG, w = W - 2 * MG, y0 = 44, y1 = H - 48, h = y1 - y0, X = (q) => L + q / 4 * w; text(on ? `sous ${pt(92)}` : by ? "sa propre piste" : "coupé", L, 26, on ? K[0] : DIM); if (on) text(pt(94), W - MG, 26, K[2], "right");
     const hit = []; if (on) { const s = dev.steps[t], n = dev.t[t].p[P.SLEN], per = TICKS[dev.t[t].p[P.SDIV]] / 24, dr = isDrum(dev.t[t].eng); for (let i = 0; i < Math.max(1, 4 / per) && i < 64; i++) { const e = s[i % n]; if (e && e.time === 0 && (dr ? e.hit & 1 || e.notes.some((k) => laneOf(k) === 0) : e.notes.length)) hit.push(i * per); } if (load !== t + ":" + n) { load = t + ":" + n; (async () => { for (let i = 0; i < n && Z.isConnected; i++) if (!s[i]) await dev.readStep(t, i).catch(() => {}); f(); })(); } }
     const rt = show(dev.dsc(94), pv(94)), rel = parseFloat(rt[0]) / (rt[1] === "s" ? 1 : 1000) * v(0) / 60 || .01, am = pv(93) / 127, dip = (q) => { if (!hit.length) return 0; let j = hit.length; while (j && hit[j - 1] > q) j--; const d = j ? q - hit[j - 1] : q + 4 - hit.at(-1); return d < rel ? am * (1 - d / rel) : 0; };
     const p = Array.from({ length: w + 1 }, (_, i) => [L + i, y0 + dip(i / w * 4) * h]); x.beginPath(); x.moveTo(L, y1); p.forEach(([i, j]) => x.lineTo(i, j)); x.lineTo(L + w, y1); x.fillStyle = (on ? K[1] : DIM) + "38"; x.fill(); line(p, 4, on ? K[1] : DIM);
