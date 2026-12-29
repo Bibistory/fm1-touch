@@ -88,8 +88,8 @@ function voice2(A, { dev, tie }) {
     // l'écart des voix d'UNI
     const m = h - low / 2; x.textAlign = "left"; x.fillStyle = uni ? K[1] : DIM; x.fillText(uni ? "Detune" : "Detune : UNI seulement", 0, m + 5); const X = uni ? 58 : 158; for (let i = 0; i < (uni ? N : 1); i++) { let k = 2 * i - (uni ? N - 1 : 0); if (uni && N > 1 && N < 8) k *= 7 / (N - 1); x.fillRect(X, m + k * v(44) / 127 * (low / 2 - 3) / 7 - .75, w - X, 1.5); }
   });
-  const f = () => { const m = v(P.VOICE); o.cap.textContent = `${Math.min(nv(dev.t[t].eng), m === 3 ? 8 : 16)} voix`; o.sub.textContent = m ? "Alloc : en Poly seulement" : v(43) || v(P.GLIDE) ? "note suivante : la voix la plus proche" : "note suivante : la voix encadrée"; o.draw(); };
-  [P.VOICE, P.GLIDE, 43, 44].forEach((k) => tie(k, f)); voiceDraw = o.draw;
+  const f = () => { const m = v(P.VOICE), N = Math.min(nv(dev.t[t].eng), 16), a = alloc[t].eng === dev.t[t].eng ? alloc[t].v : [], n = a.slice(0, N).filter((y) => y?.n != null).length; o.cap.textContent = m === 3 ? `${Math.min(N, 8)} voix pour une note` : m ? "1 note à la fois" : `${n} / ${N} notes`; o.sub.textContent = m || v(43) || v(P.GLIDE) ? "" : "case encadrée : la prochaine"; o.draw(); };
+  [P.VOICE, P.GLIDE, 43, 44].forEach((k) => tie(k, f)); voiceDraw = f;
 }
 
 // --- les batteries : un curseur par voie ; toucher ou tirer de côté la choisit

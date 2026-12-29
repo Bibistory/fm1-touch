@@ -12,6 +12,7 @@ import { buildOrbit } from "../orbit.js";
 import { ib, ico } from "../icons.js";
 import { arpView } from "../arpview.js";
 import { buildSound } from "../sound.js";
+import { sonsView } from "./sons.js";
 import { buildSeq, setTab } from "../seq.js";
 import { relief } from "./relief.js";
 import { bar, cl, drag, el, keys, makeKit } from "./kit.js";
@@ -67,7 +68,7 @@ function listen() {
   sav = buildSave($("m5"), $("sav"), { dev, el, say, idle: () => { if (view === "jeu") offAll(); return part?.end(); }, other: { name: `Version ${APP}`, go: () => { location.href = "../#" + (demo ? "demo" : "go"); } } });
   for (const n of ["proj", "sound", "play", "reload"]) on(n, () => sav.sync()); on("save", () => { if (view !== "jeu") sav.open(); }); on("hist", undos); on("rec", recs); on("sound", () => sndSync());
   on("page", () => { if (view === "son") page(); }); on("fm", () => { if (view === "son" && fam() === "EDIT") paint.forEach((f) => f()); }); on("op", () => { if (view === "son" && fam() === "EDIT" && cur().fm) page(); });
-  on("reload", () => { build(); tabs(); }); sndSync = buildSound($("snd"), { dev, el, say, S: snd, host: () => view === "son" ? $("pg") : $(view) }); on("goto", follow); on("fxhold", fxHold);
+  on("reload", () => { build(); tabs(); }); sndSync = buildSound($("snd"), { dev, el, say, S: snd, view: sonsView, closed: () => { if (view === "son") build(); }, host: () => view === "son" ? $("pg") : $(view) }); on("goto", follow); on("fxhold", fxHold);
   on("eu", () => { if (!dev.eu?.hand || view === "jeu") return; if (view === "seq") seqUI.show(2); else { setTab(2); mode("seq"); } }); on("lost", lost);
 }
 function lost() { dev = null; offAll = () => {}; $("hi").hidden = false; $("msg").textContent = "Le FM-1 ne répond plus. Rebranche le câble : la connexion reprend toute seule. Sinon, touche Connecter."; $("msg").classList.add("err"); }
